@@ -17,5 +17,5 @@ pyinstaller==6.22.3
 
 Pillow==13.0.0
 pillow-heif==1.8.1     # bringt libheif, libde265 und x265 mit - siehe DRITTANBIETER-LIZENZEN.md
-Send2Trash==2.1.0
+Send2Trash==2.2.0
 icoextract==0.3.1
