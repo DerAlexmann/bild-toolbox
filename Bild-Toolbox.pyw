@@ -4528,19 +4528,26 @@ class GifMergeModule(Module):
     FORMATS = {"GIF": ("GIF", ".gif"), "WebP": ("WEBP", ".webp")}
     AUTO_EDGE = 800               # Vorschlag fuer die laengste Kante
     EDGE_MAX = 10000
+    CUSTOM_COLOR = "#2f7de1"
+    # Ausgangswerte der Einstellungen, die Größe kommt vom ersten Bild
+    DEFAULTS = {"duration": "200", "keep_ratio": True, "fit": "contain",
+                "background": "none", "order": "forward", "endless": True,
+                "save_format": "GIF"}
 
     def build(self):
         self.files = []
-        self.duration = tk.StringVar(value="200")
+        for name, value in self.DEFAULTS.items():
+            kind = tk.BooleanVar if isinstance(value, bool) else tk.StringVar
+            setattr(self, name, kind(value=value))
+        self.custom_color = self.CUSTOM_COLOR
         self.width = tk.StringVar()
         self.height = tk.StringVar()
         self._auto_size = ("", "")
-        self.fit = tk.StringVar(value="contain")
-        self.background = tk.StringVar(value="none")
-        self.custom_color = "#2f7de1"
-        self.order = tk.StringVar(value="forward")
-        self.endless = tk.BooleanVar(value=True)
-        self.save_format = tk.StringVar(value="GIF")
+        self._source_size = (0, 0)        # Maße des ersten Bildes
+        self._lead = self.width           # zuletzt geaenderte Kante, die andere folgt
+        self._filling = False             # Größe kommt vom Programm, nicht vom Nutzer
+        for var in (self.width, self.height):
+            var.trace_add("write", lambda *_a, var=var: self._size_edited(var))
 
         card = make_card(self.body, fill="x")
         card_title(card, _("Einstellungen"))
@@ -4564,6 +4571,10 @@ class GifMergeModule(Module):
                         textvariable=var).pack(side="left")
         set_text(Label(size_row, bg=CARD, fg=MUTED, font=FONT_SMALL),
                  _("Pixel")).pack(side="left", padx=(8, 14))
+        set_text(Checkbutton(size_row, variable=self.keep_ratio, command=self._follow,
+                             bg=CARD, fg=TEXT, font=FONT_SMALL, activebackground=CARD,
+                             selectcolor=CARD),
+                 _("Seitenverhältnis beibehalten")).pack(side="left", padx=(0, 14))
         self._radios(size_row, self.fit, (("contain", _("einpassen")),
                                           ("stretch", _("strecken"))))
 
@@ -4581,6 +4592,9 @@ class GifMergeModule(Module):
         self._radios(order_row, self.order, (
             ("forward", _("vorwärts")), ("reverse", _("rückwärts")),
             ("pingpong", _("hin und zurück"))))
+        self.reset_btn = FlatButton(order_row, _("Einstellungen zurücksetzen"),
+                                    self.reset_settings, pady=2)
+        self.reset_btn.pack(side="right")
 
         batch = make_card(self.body, fill="both", expand=True, pady=(10, 0))
         card_title(batch, _("Bilder in dieser Reihenfolge"))
@@ -4656,6 +4670,49 @@ class GifMergeModule(Module):
             self.swatch.configure(bg=chosen)
             self.background.set("custom")
 
+    def reset_settings(self):
+        """Alle Einstellungen auf den Ausgangswert; die Bilder bleiben in der Liste."""
+        for name, value in self.DEFAULTS.items():
+            getattr(self, name).set(value)
+        self.custom_color = self.CUSTOM_COLOR
+        self.swatch.configure(bg=self.custom_color)
+        self._lead = self.width
+        self._fill_size(*self._auto_size)
+        self.refresh_list()
+        self.status(_("Einstellungen zurückgesetzt."))
+
+    # ----------------------------------------------------------------- Größe
+    def _fill_size(self, width, height):
+        """Größe eintragen, ohne dass es als Eingabe des Nutzers zaehlt."""
+        self._filling = True
+        try:
+            self.width.set(width)
+            self.height.set(height)
+        finally:
+            self._filling = False
+
+    def _size_edited(self, var):
+        if not self._filling:
+            self._lead = var
+            self._follow()
+
+    def _follow(self):
+        """Die andere Kante nachfuehren, damit das Verhaeltnis des ersten Bildes bleibt."""
+        text = self._lead.get().strip()
+        if not self.keep_ratio.get() or 0 in self._source_size or not text.isdecimal():
+            return
+        lead = int(text)
+        if not 1 <= lead <= self.EDGE_MAX:     # halbe oder unsinnige Eingabe
+            return
+        if text == self._auto_size[0 if self._lead is self.width else 1]:
+            self._fill_size(*self._auto_size)      # sonst wiche es gerundet um 1 px ab
+            return
+        width, height = self._source_size
+        if self._lead is self.width:
+            self._fill_size(self.width.get(), str(max(1, round(lead * height / width))))
+        else:
+            self._fill_size(str(max(1, round(lead * width / height))), self.height.get())
+
     # ------------------------------------------------------------------ Liste
     def _add(self, paths):
         self.files.extend(sorted(paths, key=natural_key))
@@ -4718,18 +4775,21 @@ class GifMergeModule(Module):
     def _suggest_size(self):
         """Maße des ersten Bildes eintragen, solange der Nutzer nichts geaendert hat.
 
+        Sonst bleibt seine Kante stehen und nur die andere folgt dem Verhaeltnis.
         False heisst: Das erste Bild ist nicht lesbar.
         """
-        if (self.width.get(), self.height.get()) != self._auto_size:
-            return True
+        edited = (self.width.get(), self.height.get()) != self._auto_size
         size = display_size(self.files[0]) if self.files else (0, 0)
+        self._source_size = size
         if 0 in size:
             self._auto_size = ("", "")
         else:
             scale = min(1, self.AUTO_EDGE / max(size))
             self._auto_size = tuple(str(max(1, round(edge * scale))) for edge in size)
-        self.width.set(self._auto_size[0])
-        self.height.set(self._auto_size[1])
+        if edited:
+            self._follow()
+        else:
+            self._fill_size(*self._auto_size)
         return not self.files or 0 not in size
 
     # -------------------------------------------------------------- Eingaben
@@ -4770,7 +4830,7 @@ class GifMergeModule(Module):
 
     def _set_busy(self, busy):
         self.busy = busy
-        for button in (self.run_btn, self.preview_btn):
+        for button in (self.run_btn, self.preview_btn, self.reset_btn):
             button.configure(state="disabled" if busy else "normal")
         self.cancel_btn.configure(state="normal" if busy else "disabled")
 
@@ -5976,6 +6036,9 @@ TRANSLATIONS = {
             "ms - animated files keep their own timing",
         "endlos wiederholen": "repeat forever",
         "Pixel": "pixels",
+        "Seitenverhältnis beibehalten": "keep aspect ratio",
+        "Einstellungen zurücksetzen": "Reset settings",
+        "Einstellungen zurückgesetzt.": "Settings reset.",
         "einpassen": "fit",
         "strecken": "stretch",
         "Hintergrund": "Background",

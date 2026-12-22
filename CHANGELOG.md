@@ -9,6 +9,14 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 <!-- Neue Einträge hier sammeln, bis die nächste Version getaggt wird. -->
 
+### Hinzugefügt
+
+- **„GIF erstellen“ behält das Seitenverhältnis bei.** Wer Breite oder Höhe
+  ändert, bekommt den anderen Wert passend zum ersten Bild ausgerechnet. Mit
+  dem Haken „Seitenverhältnis beibehalten“ lässt sich das abschalten.
+- **„GIF erstellen“ kann alle Einstellungen zurücksetzen,** ohne dass die App
+  neu gestartet werden muss. Die Bilder bleiben dabei in der Liste.
+
 ## [1.3.0] – 2026-12-22
 
 ### Hinzugefügt
