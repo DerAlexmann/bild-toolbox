@@ -31,6 +31,10 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 - **Der Format-Konverter machte Graustufenbilder mit 16 Bit weiß.** Betroffen
   waren alle Zielformate außer PNG und TIFF. Jetzt bleibt die Helligkeit
   erhalten; PNG und TIFF behalten weiterhin die vollen 16 Bit.
+- **„Ähnliche Bilder“ hielt verschiedene Graustufenbilder mit 16 Bit für
+  gleich.** Verglichen wurden fast weiße Flächen, die Treffer waren also
+  falsch. Auch die Vorschaubilder und der Bild-Vergleich zeigen solche
+  Bilder jetzt richtig.
 
 ## [1.2.0] – 2026-12-22
 

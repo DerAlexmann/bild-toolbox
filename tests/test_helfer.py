@@ -1,6 +1,7 @@
 """Prueft die kleinen Hilfsfunktionen, die ueberall benutzt werden."""
 
 import pytest
+from PIL import Image
 
 
 @pytest.mark.parametrize(
@@ -93,3 +94,41 @@ def test_kaputte_config_stuerzt_nicht_ab(toolbox, tmp_path, monkeypatch):
     monkeypatch.setattr(toolbox, "config_path", lambda: str(ziel))
 
     assert toolbox.load_config() == {}
+
+
+# ------------------------------------------------- Graustufen mit 16 Bit
+
+@pytest.fixture
+def verlaeufe(tmp_path):
+    """Zwei deutlich verschiedene Verlaeufe, je in 8 und in 16 Bit."""
+    pfade = {}
+    for name, bild in (("quer", Image.linear_gradient("L").rotate(90)),
+                       ("hoch", Image.linear_gradient("L"))):
+        for bits, fertig in ((8, bild), (16, bild.convert("I").point(
+                lambda wert: wert * 256).convert("I;16"))):
+            pfade[name, bits] = str(tmp_path / f"{name}{bits}.png")
+            fertig.save(pfade[name, bits])
+    return pfade
+
+
+def test_verschiedene_16bit_bilder_gelten_nicht_als_aehnlich(toolbox, verlaeufe):
+    werte = {name: toolbox.average_hash(pfad) for name, pfad in verlaeufe.items()}
+    assert toolbox.hamming(werte["quer", 16], werte["hoch", 16]) > 20
+    for name in ("quer", "hoch"):
+        assert toolbox.hamming(werte[name, 16], werte[name, 8]) <= 2, (
+            "Dasselbe Motiv in 8 und 16 Bit muss als aehnlich gelten")
+
+
+def test_ansichten_zeigen_16bit_bilder_richtig(toolbox, fenster, verlaeufe, monkeypatch):
+    _wurzel, app = fenster()
+    gezeigt = []
+    monkeypatch.setattr(toolbox.ImageTk, "PhotoImage", gezeigt.append)
+    app.module("similar")._thumbnail(verlaeufe["hoch", 16])
+    monkeypatch.undo()
+    vergleich = app.module("compare")
+    vergleich.load("left", verlaeufe["hoch", 16])
+    for bild in (gezeigt[0], vergleich.images["left"]):
+        dunkel, hell = bild.convert("L").getextrema()
+        assert dunkel < 20 and hell > 235
+        mitte = bild.convert("L").getpixel((bild.width // 2, bild.height // 2))
+        assert 110 < mitte < 145, "die Mitte des Verlaufs ist mittelgrau"
