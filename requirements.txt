@@ -1,6 +1,7 @@
 # Pflichtabhängigkeit / required dependency
-# Ohne Pillow startet die Bild-Toolbox nicht. 9.1 ist die echte Untergrenze:
-# Dort kamen die Enums (Image.Resampling ...), die der Quelltext benutzt.
-# Pillow 9.1 is the real floor - that release introduced the enums
-# (Image.Resampling ...) the source relies on.
-Pillow>=9.1
+# Ohne Pillow startet die Bild-Toolbox nicht. Die Untergrenze ist eine Frage der
+# Sicherheit: Bis 12.3.0 stecken zwei Luecken in den Decodern fuer JPEG 2000
+# und TIFF, und die Toolbox oeffnet fremde Bilder. Pillow 13 braucht Python 3.11.
+# The floor is about security: up to 12.3.0 the JPEG 2000 and TIFF decoders
+# contain two known vulnerabilities. Pillow 13 requires Python 3.11.
+Pillow>=13.0

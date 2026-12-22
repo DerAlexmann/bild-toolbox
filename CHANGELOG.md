@@ -26,8 +26,33 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
   Lizenzhinweise darin. `versionsinfo_erzeugen.py` liest die Angaben aus
   `APP_VERSION`, gepflegt wird die Version also weiterhin an einer Stelle.
 
+### Sicherheit
+
+- **HEIC-Dateien werden mit `libheif` 1.23.7 gelesen.** Die EXE 1.1.0 enthält
+  `libheif` 1.23.6; die neue Fassung behebt mehrere als hoch eingestufte
+  Lücken, darunter einen Speicherfehler beim Lesen von Kachelbildern. Wer das
+  Skript benutzt, braucht dafür `pillow-heif` ab 1.9.
+- **Es werden nur noch die Formate geöffnet, die das Programm anbietet.**
+  Bisher entschied allein der Inhalt: Eine JPEG-2000-Datei namens `foto.jpg`
+  wurde geöffnet. Lücken in den Decodern seltener Formate betreffen die
+  Toolbox damit nicht mehr. Der Dimensions-Filter, der alle Dateien eines
+  Ordners ansieht, übergeht deshalb jetzt zum Beispiel PSD, TGA und JPEG 2000.
+  Lässt sich eine Datei nicht öffnen, steht der Grund jetzt verständlich in der
+  gewählten Sprache da.
+
 ### Geändert
 
+- **Das Skript braucht jetzt Python 3.11 und Pillow 13.** Pillow bis 12.3.0
+  enthält zwei Lücken beim Lesen von JPEG 2000 und TIFF, und Pillow 13 läuft
+  erst ab Python 3.11. Die EXE ist davon nicht betroffen: Sie bringt beides mit,
+  schon seit 1.1.0.
+- **Die Suche nach ähnlichen Bildern ist auf Pillow 14 vorbereitet.** Sie
+  benutzte `getdata()`, das dort wegfällt – sie hätte dann ohne Meldung nichts
+  mehr gefunden.
+- **Die Batch-Umbenennung lässt nicht lesbare Dateien aus,** wenn das Muster
+  Breite oder Höhe enthält, und nennt ihre Zahl. Bisher bekamen sie „0x0“ in den
+  Namen. Auch Angaben wie `{w:04d}` funktionieren jetzt; sie ergaben bei
+  jedem Bild `0000`.
 - **Die EXE entsteht aus festgenagelten Versionen.** `requirements-build.txt`
   nennt genaue Fassungen von PyInstaller, Pillow und den Zusatzmodulen. Damit
   hängt die ausgelieferte EXE nicht mehr davon ab, was am Tag des Baus gerade

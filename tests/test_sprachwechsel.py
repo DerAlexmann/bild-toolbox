@@ -184,7 +184,7 @@ def test_umgeschaltet_gleicht_frisch_aufgebaut(toolbox, fenster, von, nach):
 
     wurzel, _app = fenster(nach)
     frisch = alle_texte(wurzel)
-    abweichend = [(a, b) for a, b in zip(umgeschaltet, frisch) if a != b]
+    abweichend = [(a, b) for a, b in zip(umgeschaltet, frisch, strict=False) if a != b]
     assert not abweichend, f"nach dem Umschalten anders als frisch: {abweichend[:5]}"
     assert len(umgeschaltet) == len(frisch)
 

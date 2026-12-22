@@ -35,6 +35,7 @@ trotzdem nicht: `libheif.dll` ist fest gegen `libx265` gebunden und lädt ohne d
 | **Tcl/Tk 8.6** – die Oberfläche (`tcl86t.dll`, `tk86t.dll`) | Tcl/Tk-Lizenz (BSD-artig) | [tcl-lang.org](https://www.tcl-lang.org/software/tcltk/license.html) |
 | **zlib** (`zlib1.dll`) | zlib-Lizenz | [zlib.net](https://zlib.net/zlib_license.html) |
 | **Pillow** – Bilder lesen, schreiben, skalieren | MIT-CMU | [LICENSE](https://github.com/python-pillow/Pillow/blob/main/LICENSE) |
+| **aom** – AV1-Encoder zum Schreiben von AVIF, in `Pillow` enthalten | BSD-2-Clause, dazu die Patentlizenz der Alliance for Open Media | [LICENSE](https://aomedia.googlesource.com/aom/+/refs/heads/main/LICENSE), [PATENTS](https://aomedia.googlesource.com/aom/+/refs/heads/main/PATENTS) |
 | **Send2Trash** – Löschen in den Papierkorb | BSD 3-Clause | [LICENSE](https://github.com/arsenetar/send2trash/blob/master/LICENSE) |
 | **icoextract** – Symbole aus EXE und DLL lesen | MIT | [LICENSE](https://github.com/jlu5/icoextract/blob/master/LICENSE) |
 | **pillow-heif** – HEIC und HEIF lesen | BSD-3-Clause; die Binärpakete GPLv2 | [LICENSE.txt](https://github.com/bigcat88/pillow_heif/blob/master/LICENSE.txt), [LICENSES_bundled.txt](https://github.com/bigcat88/pillow_heif/blob/master/LICENSES_bundled.txt) |
@@ -70,7 +71,8 @@ Dateien, sind aber mit in der EXE: **libjpeg-turbo, libpng, libtiff, libwebp, Fr
 HarfBuzz, Little CMS, OpenJPEG, libavif, brotli, XZ Utils** und **zlib**. Die
 vollständigen Lizenztexte dazu stehen gesammelt in der
 [LICENSE-Datei von Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE),
-die auch in jedem Pillow-Paket mitgeliefert wird.
+die auch in jedem Pillow-Paket mitgeliefert wird. Nur **aom** nennt sie nicht; es steht
+deshalb oben in der Tabelle.
 
 Ebenso enthält der Windows-Build von Python Bestandteile, die nicht von uns stammen –
 unter anderem **OpenSSL**, **libffi**, **bzip2** und **liblzma**. Die
@@ -126,6 +128,7 @@ without that file, which would take HEIC reading down with it.
 | **Tcl/Tk 8.6** – the user interface (`tcl86t.dll`, `tk86t.dll`) | Tcl/Tk license (BSD-style) | [tcl-lang.org](https://www.tcl-lang.org/software/tcltk/license.html) |
 | **zlib** (`zlib1.dll`) | zlib license | [zlib.net](https://zlib.net/zlib_license.html) |
 | **Pillow** – reading, writing and scaling images | MIT-CMU | [LICENSE](https://github.com/python-pillow/Pillow/blob/main/LICENSE) |
+| **aom** – AV1 encoder for writing AVIF, bundled in `Pillow` | BSD-2-Clause, plus the Alliance for Open Media patent license | [LICENSE](https://aomedia.googlesource.com/aom/+/refs/heads/main/LICENSE), [PATENTS](https://aomedia.googlesource.com/aom/+/refs/heads/main/PATENTS) |
 | **Send2Trash** – deleting to the recycle bin | BSD 3-Clause | [LICENSE](https://github.com/arsenetar/send2trash/blob/master/LICENSE) |
 | **icoextract** – reading icons from EXE and DLL files | MIT | [LICENSE](https://github.com/jlu5/icoextract/blob/master/LICENSE) |
 | **pillow-heif** – reading HEIC and HEIF | BSD-3-Clause; binary wheels GPLv2 | [LICENSE.txt](https://github.com/bigcat88/pillow_heif/blob/master/LICENSE.txt), [LICENSES_bundled.txt](https://github.com/bigcat88/pillow_heif/blob/master/LICENSES_bundled.txt) |
@@ -160,7 +163,8 @@ Pillow links its image decoders into its own extension modules (`_imaging`,
 are in the executable: **libjpeg-turbo, libpng, libtiff, libwebp, FreeType, HarfBuzz,
 Little CMS, OpenJPEG, libavif, brotli, XZ Utils** and **zlib**. Their full license texts
 are collected in [Pillow's LICENSE file](https://github.com/python-pillow/Pillow/blob/main/LICENSE),
-which ships inside every Pillow package.
+which ships inside every Pillow package. It does not mention **aom**, which is therefore
+listed in the table above.
 
 The Windows build of Python likewise contains components that are not ours – among them
 **OpenSSL**, **libffi**, **bzip2** and **liblzma**. Python's

@@ -44,11 +44,11 @@ die Stellen, an denen fremde Daten verarbeitet werden:
 
 | Bereich | Hinweis |
 |---|---|
-| **Bilddateien** | Werden über Pillow geöffnet. Sicherheitslücken in Bilddecodern sind ein bekanntes Thema – halten Sie `Pillow` aktuell. |
+| **Bilddateien** | Werden über Pillow geöffnet. Sicherheitslücken in Bilddecodern sind ein bekanntes Thema – halten Sie `Pillow` aktuell. Geöffnet werden nur die Formate, die das Programm anbietet; was eine Datei enthält, zählt dabei mehr als ihre Endung. |
 | **Bildgrößen-Grenze** | Das Programm setzt `Image.MAX_IMAGE_PIXELS = None` und hebt damit Pillows Schutz gegen „Decompression Bombs" auf. Das ist nötig, um sehr große, legitime Bilder zu verarbeiten – bedeutet aber, dass eine bösartig konstruierte Datei viel Arbeitsspeicher belegen kann. Öffnen Sie keine Bilder aus unbekannter Quelle in großen Mengen. |
 | **EXE- und DLL-Dateien** | Der Icon-Extraktor liest die Ressourcen dieser Dateien über `icoextract`. Die Dateien werden dabei **nicht ausgeführt**. |
 | **HEIC/HEIF** | Werden über `pillow-heif` gelesen. Auch dieses Paket aktuell halten. |
-| **AVIF** | Wird ab Pillow 11.3 von Pillow selbst gelesen, davor von `pillow-heif`. |
+| **AVIF** | Wird von Pillow selbst gelesen. |
 | **Löschen und Verschieben** | Diese Aktionen sind endgültig, sofern `send2trash` nicht installiert und der Papierkorb-Modus aktiv ist. Es gibt keine eingebaute Rückgängig-Funktion. |
 | **Konfigurationsdatei** | `bild-toolbox.json` enthält nur Sprache, Farbschema sowie Größe und Lage des Fensters, keine persönlichen Daten. |
 | **Fehlerprotokoll** | `bild-toolbox_fehler.log` kann Dateipfade enthalten. Vor dem Anhängen an ein Issue bitte durchsehen. |

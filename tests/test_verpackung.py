@@ -34,9 +34,8 @@ CI = QUELLE.parent / ".github" / "workflows" / "ci.yml"
 VERSIONSINFO = QUELLE.parent / "versionsinfo_erzeugen.py"
 SYMBOLGROESSEN = {16, 24, 32, 48, 64, 128, 256}
 
-# Image.Resampling, Image.Palette und die uebrigen Enums kamen mit Pillow
-# 9.1.0 (01.04.2022); vorher hiessen die Konstanten Image.LANCZOS usw.
-ENUMS_SEIT = (9, 1)
+# Bis 12.3.0 enthaelt Pillow Luecken in den Decodern fuer JPEG 2000 und TIFF.
+SICHER_SEIT = (13, 0)
 
 
 @pytest.fixture(scope="module")
@@ -102,23 +101,41 @@ def test_register_ueberlebt_fehlendes_paket(toolbox, monkeypatch):
     assert toolbox._register("gibt_es_nicht") is False
 
 
-def test_pillow_untergrenze_passt_zum_quelltext():
-    # Eine zu kleine Untergrenze faellt beim Entwickeln nie auf - pip holt
-    # immer die neueste passende Version. Bemerken wuerde es nur, wer genau
-    # die zugesagte Mindestversion installiert: Das Programm braechte beim
-    # ersten Vorschaubild einen AttributeError.
-    benutzte_enums = sorted(set(re.findall(
-        r"Image\.(Resampling|Palette|Dither|Quantize)\.", QUELLE.read_text(encoding="utf-8"))))
+def test_pillow_untergrenze_schliesst_bekannte_luecken_aus():
+    # Eine zu kleine Untergrenze faellt beim Entwickeln nie auf: Ein schon
+    # vorhandenes altes Pillow erfuellt sie, und pip laesst es stehen.
     treffer = re.search(r"^Pillow>=(\d+)\.(\d+)", ANFORDERUNGEN.read_text(encoding="utf-8"),
                         re.MULTILINE)
     assert treffer, "requirements.txt nennt keine Untergrenze fuer Pillow"
 
     gefordert = (int(treffer[1]), int(treffer[2]))
-    if benutzte_enums:
-        assert gefordert >= ENUMS_SEIT, (
-            f"Der Quelltext benutzt Image.{{{','.join(benutzte_enums)}}}, die es erst ab "
-            f"Pillow {ENUMS_SEIT[0]}.{ENUMS_SEIT[1]} gibt - requirements.txt verlangt aber "
-            f"nur {gefordert[0]}.{gefordert[1]}.")
+    assert gefordert >= SICHER_SEIT, (
+        f"requirements.txt laesst Pillow {gefordert[0]}.{gefordert[1]} zu - erst ab "
+        f"{SICHER_SEIT[0]}.{SICHER_SEIT[1]} sind die bekannten Luecken geschlossen.")
+
+
+def test_pillow_heif_untergrenze_schliesst_bekannte_luecken_aus():
+    # Erst 1.9.0 bringt libheif 1.23.7 mit, das mehrere hohe Luecken behebt.
+    optional = _versionen(QUELLE.parent / "requirements-optional.txt")
+    assert optional["pillow-heif"] >= (">=", (1, 9))
+
+
+def test_python_mindestversion_ist_ueberall_gleich():
+    # Die Zusage steht in beiden READMEs, geprueft wird sie von Ruff und der
+    # CI. Laeuft eine Stelle davon, verspricht das Projekt eine Fassung, die
+    # niemand mehr testet.
+    projekt = QUELLE.parent
+    ruff = re.search(r'^target-version = "py3(\d+)"',
+                     (projekt / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
+    matrix = re.search(r"python-version: \[(.+)\]", CI.read_text(encoding="utf-8"))
+    assert ruff and matrix
+    mindestens = int(ruff[1])
+    assert min(int(neben) for neben in re.findall(r"3\.(\d+)", matrix[1])) == mindestens
+    for name in ("README.md", "README.en.md"):
+        text = (projekt / name).read_text(encoding="utf-8")
+        genannt = re.findall(r"Python[- ]3\.(\d+)(?:%2B| oder neuer| or newer)", text)
+        assert genannt == [str(mindestens)] * 2, (
+            f"{name} nennt Python 3.{genannt}, erwartet ist zweimal 3.{mindestens}.")
 
 
 def test_programmsymbol_liegt_im_projekt():
@@ -275,7 +292,7 @@ def test_heic_schreiben_und_lesen_mit_pillow_heif(tmp_path, toolbox):
     Image.new("RGB", (64, 48), (10, 120, 200)).save(pfad, "HEIF", quality=80)
     assert pfad.stat().st_size > 0
 
-    with Image.open(pfad) as wieder:
+    with toolbox.open_image(pfad) as wieder:
         wieder.load()
         assert wieder.size == (64, 48)
         assert wieder.mode in ("RGB", "RGBA")
@@ -319,7 +336,7 @@ def test_dependabot_laesst_die_untergrenzen_in_ruhe():
 
 
 def test_bauversionen_sind_festgenagelt():
-    # Untergrenzen wie ">=9.1" sind fuer das Skript richtig, fuer die
+    # Untergrenzen wie ">=13.0" sind fuer das Skript richtig, fuer die
     # veroeffentlichte EXE nicht: Die ausgelieferte Datei haengt sonst davon
     # ab, was am Tag des Baus die neueste Fassung war. Der Suchausdruck in
     # _versionen() laesst auch Platzhalter wie "==13.*" nicht durch.
