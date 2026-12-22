@@ -468,7 +468,158 @@ def test_groesse_folgt_dem_ersten_bild_bis_zur_eingabe(ersteller, tmp_path):
     ersteller.width.set("123")
     ersteller.files.reverse()
     ersteller.refresh_list()
-    assert groesse() == ("123", "50")
+    assert groesse() == ("123", "31"), "die andere Kante folgt dem neuen ersten Bild"
+
+
+@pytest.fixture
+def breitbild(ersteller, tmp_path):
+    """Modul mit einem Bild von 1600x400, vorgeschlagen werden also 800x200."""
+    pfad = tmp_path / "breit.png"
+    Image.new("RGB", (1600, 400)).save(pfad)
+    ersteller.files = [str(pfad)]
+    ersteller.refresh_list()
+    return ersteller
+
+
+def masse(modul):
+    return modul.width.get(), modul.height.get()
+
+
+@pytest.mark.parametrize(("feld", "wert", "erwartet"), [
+    ("width", "400", ("400", "100")), ("height", "100", ("400", "100")),
+    ("width", "1", ("1", "1")), ("height", "33", ("132", "33"))])
+def test_andere_kante_folgt_dem_seitenverhaeltnis(breitbild, feld, wert, erwartet):
+    getattr(breitbild, feld).set(wert)
+    assert masse(breitbild) == erwartet
+
+
+@pytest.mark.parametrize("wert", ["", "abc", "0", "10001", "-5"])
+def test_unbrauchbare_eingabe_laesst_die_andere_kante_stehen(breitbild, wert):
+    breitbild.width.set(wert)
+    assert masse(breitbild) == (wert, "200")
+
+
+def test_ohne_haken_sind_die_kanten_frei(breitbild, tmp_path):
+    breitbild.keep_ratio.set(False)
+    breitbild.width.set("300")
+    breitbild.height.set("300")
+    breitbild.refresh_list()
+    assert masse(breitbild) == ("300", "300")
+
+
+@pytest.mark.parametrize(("zuletzt", "erwartet"), [
+    ("height", ("1200", "300")), ("width", ("500", "125"))])
+def test_haken_setzen_richtet_sich_nach_der_letzten_eingabe(breitbild, zuletzt, erwartet):
+    breitbild.keep_ratio.set(False)
+    breitbild.width.set("300")
+    breitbild.height.set("300")
+    if zuletzt == "width":
+        breitbild.width.set("500")
+    haken(breitbild).invoke()
+    assert masse(breitbild) == erwartet
+
+
+def test_bei_gemischten_verhaeltnissen_gilt_das_erste_bild(breitbild, tmp_path):
+    hoch = tmp_path / "hoch.png"
+    Image.new("RGB", (300, 600)).save(hoch)
+    breitbild.files.append(str(hoch))
+    breitbild.refresh_list()
+    breitbild.width.set("400")
+    assert masse(breitbild) == ("400", "100"), "das zweite Bild zaehlt nicht"
+
+    breitbild.listbox.selection_set(1)
+    breitbild.move(-1)
+    assert masse(breitbild) == ("400", "800"), "nach dem Umsortieren gilt das neue erste"
+    breitbild.height.set("100")
+    assert masse(breitbild) == ("50", "100")
+
+
+def haken(modul):
+    return next(w for w in alle_kinder(modul.body)
+                if w.winfo_class() == "Checkbutton"
+                and str(w.cget("text")) == "Seitenverhältnis beibehalten")
+
+
+def test_haken_aus_und_an_laesst_den_vorschlag_stehen(ersteller, tmp_path):
+    """266x800 ist gerundet; aus 266 zurueckgerechnet kaeme 799 heraus."""
+    hoch, klein = tmp_path / "hoch.png", tmp_path / "klein.png"
+    Image.new("RGB", (333, 1000)).save(hoch)
+    Image.new("RGB", (60, 50)).save(klein)
+    ersteller.files = [str(hoch)]
+    ersteller.refresh_list()
+    haken(ersteller).invoke()
+    haken(ersteller).invoke()
+    assert masse(ersteller) == ("266", "800")
+
+    ersteller.width.set("100")
+    ersteller.width.set("266")
+    assert masse(ersteller) == ("266", "800")
+    ersteller.files = [str(klein)]
+    ersteller.refresh_list()
+    assert masse(ersteller) == ("60", "50"), "gilt weiter als Vorschlag"
+
+
+def test_zu_grosse_errechnete_kante_wird_gemeldet(breitbild, dialoge):
+    breitbild.height.set("5000")
+    assert masse(breitbild) == ("20000", "5000")
+    assert breitbild._settings() is None
+    assert dialoge[-1][0] == "showerror"
+
+
+def test_ohne_bilder_gibt_es_kein_verhaeltnis(ersteller):
+    ersteller.width.set("300")
+    assert masse(ersteller) == ("300", "")
+
+
+def alle_kinder(widget):
+    return [w for kind in widget.winfo_children() for w in (kind, *alle_kinder(kind))]
+
+
+def test_zuruecksetzen_stellt_alle_einstellungen_her(breitbild, bilder):
+    breitbild.files += bilder
+    breitbild.refresh_list()
+    dateien = list(breitbild.files)
+    vorher = breitbild._settings()
+
+    breitbild.keep_ratio.set(False)
+    for name, wert in (("duration", "50"), ("width", "77"), ("height", "99"),
+                       ("fit", "stretch"), ("background", "custom"), ("order", "pingpong"),
+                       ("endless", False), ("save_format", "WebP")):
+        getattr(breitbild, name).set(wert)
+    breitbild.custom_color = "#0a141e"
+    breitbild.swatch.configure(bg="#0a141e")
+
+    breitbild.reset_btn.invoke()
+    assert breitbild._settings() == vorher
+    assert {n: getattr(breitbild, n).get() for n in breitbild.DEFAULTS} == breitbild.DEFAULTS
+    assert masse(breitbild) == ("800", "200")
+    assert breitbild.custom_color == breitbild.swatch.cget("bg") == breitbild.CUSTOM_COLOR
+    assert breitbild.files == dateien, "die Bilder bleiben"
+
+    breitbild.width.set("400")
+    assert masse(breitbild) == ("400", "100"), "danach folgt die andere Kante wieder"
+
+
+def test_zuruecksetzen_verwirft_die_alte_vorschau(ersteller, bilder):
+    ersteller.files = list(bilder)
+    ersteller.refresh_list()
+    ersteller.start_preview()
+    assert ersteller.preview.frames
+    ersteller.reset_settings()
+    assert not ersteller.preview.frames
+
+
+def test_zuruecksetzen_ohne_bilder(ersteller):
+    ersteller.width.set("300")
+    ersteller.reset_settings()
+    assert masse(ersteller) == ("", "")
+
+
+def test_zuruecksetzen_wartet_auf_laufende_arbeit(ersteller):
+    ersteller._set_busy(True)
+    assert str(ersteller.reset_btn.cget("state")) == "disabled"
+    ersteller._set_busy(False)
+    assert str(ersteller.reset_btn.cget("state")) == "normal"
 
 
 def test_reihenfolge_laesst_sich_verschieben(ersteller, bilder):
