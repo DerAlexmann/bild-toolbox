@@ -9,6 +9,8 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 <!-- Neue Einträge hier sammeln, bis die nächste Version getaggt wird. -->
 
+## [1.2.0] – 2026-12-22
+
 ### Hinzugefügt
 
 - **Lizenzen der Fremdkomponenten.** Die Windows-EXE enthält Bibliotheken
@@ -39,6 +41,9 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
   Ordners ansieht, übergeht deshalb jetzt zum Beispiel PSD, TGA und JPEG 2000.
   Lässt sich eine Datei nicht öffnen, steht der Grund jetzt verständlich in der
   gewählten Sprache da.
+- **`send2trash` 2.2.0** behebt einen Fehler beim Verschieben in den Papierkorb
+  unter Linux: Beim Wiederherstellen konnte eine Datei an der falschen Stelle
+  landen. Windows ist nicht betroffen.
 
 ### Geändert
 
@@ -68,7 +73,7 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
   hebt eine der beiden Seiten ihre Hauptversion an, scheiterte die Anmeldung
   bisher stillschweigend und die EXE meldete nur noch „keine
   HEIC-Unterstützung".
-- `SECURITY.md` nennt als gepflegte Reihe 1.1.x.
+- `SECURITY.md` nennt als gepflegte Reihe 1.2.x.
 
 ## [1.1.0] – 2026-10-24
 
@@ -251,7 +256,8 @@ Einzelprogramme *Bildbetrachter Pro 2.0*, *Icon Extraktor*,
   `pillow-heif` wird mit einer gewöhnlichen `import`-Zeile geladen, damit
   PyInstaller es beim Packen findet
 
-[Unveröffentlicht]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.1.0...HEAD
+[Unveröffentlicht]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.0.5...v1.1.0
 [1.0.5]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.0.3...v1.0.4

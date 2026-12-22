@@ -2,6 +2,6 @@
 # Die Bild-Toolbox laeuft auch ohne diese Pakete - einzelne Funktionen sind
 # dann nicht verfuegbar. Der Reiter "Info & Hilfe" zeigt an, was installiert ist.
 
-send2trash>=1.8      # Loeschen in den Papierkorb statt endgueltig
+send2trash>=2.2.0    # Loeschen in den Papierkorb statt endgueltig; aeltere Fassungen haben unter Linux eine Luecke
 icoextract>=0.1.4    # Icons aus EXE- und DLL-Dateien lesen
 pillow-heif>=1.9.0   # HEIC- und HEIF-Dateien oeffnen; aeltere Fassungen bringen ein libheif mit Luecken mit
