@@ -9,6 +9,8 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 <!-- Neue Einträge hier sammeln, bis die nächste Version getaggt wird. -->
 
+## [1.4.0] – 2026-12-22
+
 ### Hinzugefügt
 
 - **„GIF erstellen“ behält das Seitenverhältnis bei.** Wer Breite oder Höhe
@@ -16,6 +18,10 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
   dem Haken „Seitenverhältnis beibehalten“ lässt sich das abschalten.
 - **„GIF erstellen“ kann alle Einstellungen zurücksetzen,** ohne dass die App
   neu gestartet werden muss. Die Bilder bleiben dabei in der Liste.
+
+### Geändert
+
+- `SECURITY.md` nennt als gepflegte Reihe 1.4.x.
 
 ## [1.3.0] – 2026-12-22
 
@@ -297,7 +303,8 @@ Einzelprogramme *Bildbetrachter Pro 2.0*, *Icon Extraktor*,
   `pillow-heif` wird mit einer gewöhnlichen `import`-Zeile geladen, damit
   PyInstaller es beim Packen findet
 
-[Unveröffentlicht]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.3.0...HEAD
+[Unveröffentlicht]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.0.5...v1.1.0

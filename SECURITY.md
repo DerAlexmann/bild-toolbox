@@ -4,8 +4,8 @@
 
 | Version | Unterstützt |
 |---|---|
-| 1.3.x   | ✅ |
-| < 1.3   | ❌ |
+| 1.4.x   | ✅ |
+| < 1.4   | ❌ |
 
 Es wird immer nur die jeweils aktuelle Version gepflegt.
 
