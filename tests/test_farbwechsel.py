@@ -78,6 +78,19 @@ def klapplisten_anlegen(wurzel):
             widget.tk.call("ttk::combobox::PopdownWindow", widget)
 
 
+def maus_ausblenden(wurzel):
+    """Nimmt den Mauszeiger aus dem Spiel, vor dem Umfaerben aufzurufen.
+
+    Liegt er beim Test zufaellig auf einer Kachel, traegt sie ihre Hover-Farbe,
+    und der Farbvergleich schluege fehl. Erst nach dem Umfaerben waere es zu
+    spaet: <Leave> setzt die neuen Farben und verdeckte damit echte Fehler.
+    """
+    for widget in alle_widgets(wurzel):
+        if widget.bind("<Enter>"):
+            widget.event_generate("<Leave>")
+            widget.unbind("<Enter>")
+
+
 def alle_farben(toolbox, wurzel):
     """Jede Farbe der Oberflaeche: Widget-Optionen, Klapplisten, Baum-Tags, ttk-Stile."""
     farben = []
@@ -111,17 +124,32 @@ def umfaerben(toolbox, wurzel, app, schema):
 @pytest.mark.parametrize(("von", "nach"), [("light", "dark"), ("dark", "light")])
 def test_umgefaerbt_gleicht_frisch_aufgebaut(toolbox, fenster, von, nach):
     wurzel, app = fenster(schema=von)
+    maus_ausblenden(wurzel)
     klapplisten_anlegen(wurzel)
     umfaerben(toolbox, wurzel, app, nach)
     umgefaerbt = alle_farben(toolbox, wurzel)
     app.close()
 
     wurzel, _app = fenster(schema=nach)
+    maus_ausblenden(wurzel)
     klapplisten_anlegen(wurzel)
     frisch = alle_farben(toolbox, wurzel)
     abweichend = [(a, b) for a, b in zip(umgefaerbt, frisch, strict=False) if a != b]
     assert not abweichend, f"nach dem Umfaerben anders als frisch: {abweichend[:5]}"
     assert len(umgefaerbt) == len(frisch)
+
+
+def test_mauszeiger_beeinflusst_den_farbvergleich_nicht(toolbox, fenster):
+    wurzel, app = fenster()
+    kachel = next(w for w in alle_widgets(app.pages["home"][0])
+                  if w.winfo_class() == "Frame" and w.bind("<Enter>"))
+    kachel.event_generate("<Enter>")
+    assert kachel.cget("bg") == toolbox.TILE_HOVER
+
+    maus_ausblenden(wurzel)
+    assert kachel.cget("bg") == toolbox.CARD
+    kachel.event_generate("<Enter>")
+    assert kachel.cget("bg") == toolbox.CARD
 
 
 def test_alle_tk_widgets_merken_sich_ihre_farben(toolbox, fenster):
