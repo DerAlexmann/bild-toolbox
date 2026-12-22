@@ -355,9 +355,11 @@ def test_einzelbild_wird_nicht_zerlegt(zerleger, dialoge, bilder, tmp_path):
 def test_beschaedigte_animation_wird_als_solche_gemeldet(toolbox, zerleger, dialoge, tmp_path):
     pfad = tmp_path / "halb.png"
     verlauf = [Image.effect_noise((200, 150), 60 + i).convert("RGBA") for i in range(6)]
-    toolbox.write_animation(str(pfad), verlauf, [100] * 6, "PNG")
-    daten = pfad.read_bytes()
-    pfad.write_bytes(daten[:len(daten) * 2 // 3])
+    daten = toolbox.encode_animation(verlauf, [100] * 6, "PNG")
+    # Mitten im vierten Bild abschneiden - an einer Bildgrenze entschiede das
+    # Zufallsrauschen, ob das vierte noch lesbar ist
+    drei, vier = (len(toolbox.encode_animation(verlauf[:n], [100] * n, "PNG")) for n in (3, 4))
+    pfad.write_bytes(daten[:(drei + vier) // 2])
     laden(zerleger, pfad, tmp_path / "aus")
     assert dialoge[-1][0] == "showwarning"
     assert "ersten 3 Bilder" in dialoge[-1][2]
