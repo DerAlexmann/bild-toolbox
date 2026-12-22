@@ -824,7 +824,7 @@ def average_hash(path, size=8):
     """Perceptual Hash (average hash) als Integer - ohne Fremdbibliothek."""
     try:
         with open_image(path) as im:
-            small = im.convert("L").resize((size, size), Image.Resampling.LANCZOS)
+            small = eight_bit(im).convert("L").resize((size, size), Image.Resampling.LANCZOS)
             pixels = small.tobytes()       # Modus L: ein Byte je Bildpunkt
     except Exception:
         return None
@@ -1684,7 +1684,8 @@ class CompareModule(Module):
     def load(self, side, path):
         try:
             with open_image(path) as im:
-                self.images[side] = im.convert("RGBA") if im.mode == "P" else im.copy()
+                self.images[side] = (im.convert("RGBA") if im.mode == "P"
+                                     else eight_bit(im.copy()))
             info = image_info(path)
             if not info:
                 messagebox.showerror(_("Fehler"), _("Bild konnte nicht gelesen werden."))
@@ -1918,7 +1919,7 @@ class GroupResultModule(Module):
     def _thumbnail(self, path, size=(38, 38)):
         try:
             with open_image(path) as im:
-                im = im.convert("RGBA")
+                im = to_rgba(im)
                 im.thumbnail(size, Image.Resampling.LANCZOS)
                 photo = ImageTk.PhotoImage(im)
             self.thumbnails[path] = photo
