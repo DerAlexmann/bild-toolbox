@@ -38,13 +38,17 @@ def test_arbeitsmodule_haben_eine_beschreibung(toolbox):
 
 
 def test_alle_module_sind_per_tastenkuerzel_erreichbar(toolbox):
-    # _bind_keys() belegt Strg+1 bis Strg+9 und Strg+0 mit module_classes[:10].
-    # "Info & Hilfe" steht bewusst hinten und braucht kein Kuerzel.
-    mit_kuerzel = [cls for cls in module_liste(toolbox) if cls.key != "info"]
-    assert len(mit_kuerzel) <= 10, (
-        "Mehr Arbeitsmodule als Zifferntasten - mit dem elften ist eines nicht mehr "
-        "per Strg+Zahl erreichbar. _bind_keys() braucht dann ein anderes Kuerzel."
+    # _bind_keys() belegt Strg+1 bis Strg+9 und Strg+0 der Reihe nach mit den
+    # Modulen ohne eigenen Buchstaben. "Info & Hilfe" braucht kein Kuerzel.
+    arbeit = [cls for cls in module_liste(toolbox) if cls.key != "info"]
+    ohne_buchstaben = [cls for cls in arbeit if not cls.shortcut]
+    assert len(ohne_buchstaben) <= 10, (
+        "Mehr Module als Zifferntasten - ein weiteres braucht in shortcut einen Buchstaben."
     )
+    assert module_liste(toolbox)[-1].key == "info", "Info & Hilfe naehme eine Zifferntaste weg"
+    buchstaben = [cls.shortcut for cls in arbeit if cls.shortcut]
+    assert len(buchstaben) == len(set(buchstaben)), f"Doppelt vergeben: {buchstaben}"
+    assert all(len(b) == 1 and b.isalpha() for b in buchstaben), buchstaben
 
 
 def test_abhaengigkeitstabelle_ist_vollstaendig(toolbox):

@@ -65,16 +65,18 @@ Switchable at runtime, bottom left in the sidebar.
 | 📐 **Dimension filter** | Track down images below a threshold in **both** width and height and sort them out. |
 | 🏷 **Batch rename** | Rename whole folders by pattern – counter, original name, date and image size. |
 | 📊 **Statistics** | Break down formats, resolutions and file sizes of a folder. |
-| 🔄 **Format converter** | JPEG, PNG, WebP, AVIF, BMP, GIF, TIFF, ICO and PPM – single files or batches. |
+| 🔄 **Format converter** | JPEG, PNG, WebP, AVIF, BMP, GIF, TIFF, ICO and PPM – single files or batches. Animations are kept for GIF, WebP, PNG and AVIF. |
 | 🗜 **Compress** | Save images smaller – by quality level or down to a target size in KB, optionally with an edge limit and without metadata. |
 | 🖥 **Icon extractor** | Pull every icon size out of EXE, DLL and image files and save it as ICO or PNG. |
+| 🎞 **Split GIF** | Split animated GIF, WebP and PNG files into single images – all of them or a selection, as PNG or JPEG. |
+| 🎬 **Create GIF** | Combine several images into an animation – with order, time per image, size, background and preview, as GIF or WebP. |
 | ℹ **Info & help** | Short description of every module and the status of the optional libraries. |
 
 **Other features**
 
 - Light and dark colour scheme, switchable at runtime
 - Bilingual interface (German / English)
-- Keyboard: `Ctrl+1` … `Ctrl+9` and `Ctrl+0` jump straight to a module, `Esc` returns to the home screen
+- Keyboard: `Ctrl+1` … `Ctrl+9` and `Ctrl+0` jump straight to a module, `Ctrl+G` opens *Split GIF*, `Ctrl+Shift+G` *Create GIF*, `Esc` returns to the home screen
 - Optional recycle-bin deletion (via `send2trash`) instead of permanent removal
 - Supported formats: JPG, JPEG, PNG, BMP, GIF, WebP, AVIF, TIF, TIFF, ICO, JFIF, HEIC, HEIF, PPM
 

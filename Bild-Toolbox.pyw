@@ -17,6 +17,7 @@ Optional :  pip install send2trash icoextract pillow-heif
 """
 
 import atexit
+import contextlib
 import hashlib
 import io
 import json
@@ -34,7 +35,7 @@ import tkinter as tk
 import traceback
 from collections import defaultdict
 from datetime import datetime
-from tkinter import filedialog, messagebox, ttk
+from tkinter import colorchooser, filedialog, messagebox, ttk
 
 # --------------------------------------------------------------------------
 # Abhängigkeiten
@@ -867,6 +868,268 @@ def iter_frames(img):
 
 
 # --------------------------------------------------------------------------
+# Animationen lesen und schreiben
+# --------------------------------------------------------------------------
+
+# Diese Formate koennen eine Animation enthalten - lesend wie schreibend.
+ANIMATED_FORMATS = ("GIF", "WEBP", "PNG", "AVIF")
+PAGED_FORMATS = ("TIFF", "HEIF")  # mehrere Bilder, aber ohne Zeiten
+DEFAULT_DURATION = 100            # ms, wenn die Datei keine brauchbare Zeit nennt
+DURATION_MIN, DURATION_MAX = 20, 60000
+ANIMATION_QUALITY = 90            # WebP aus "GIF erstellen"
+# Alle Bilder einer neuen Animation liegen entpackt im Speicher, 4 Byte je
+# Bildpunkt. 500 Millionen sind 2 GB - genug fuer 1000 Bilder mit 800 x 600.
+MAX_ANIMATION_PIXELS = 500_000_000
+
+
+class AnimationTooLarge(Exception):
+    """Die entpackten Bilder passten nicht mehr sicher in den Speicher."""
+
+
+class Cancelled(Exception):
+    """Der Nutzer hat den laufenden Vorgang abgebrochen."""
+
+
+def error_text(error):
+    """Meldungstext einer Ausnahme - nie leer.
+
+    str(MemoryError()) ist "". Als Fehlermerkmal weitergereicht, saehe das
+    aus wie ein Erfolg.
+    """
+    return str(error) or type(error).__name__
+
+
+def eight_bit(image):
+    """Graustufen mit 16 Bit auf 8 Bit umrechnen, alles andere unveraendert lassen.
+
+    convert() schneidet solche Werte bei 255 ab, das Bild wuerde fast ganz weiss.
+    Modus I (32 Bit) enthaelt je nach Quelle auch Werte bis 255 - die passen schon.
+    """
+    if image.mode.startswith("I;16") or (image.mode == "I" and image.getextrema()[1] > 255):
+        return image.convert("I").point(lambda value: value * (1 / 256)).convert("L")
+    return image
+
+
+def to_rgba(image):
+    return eight_bit(image).convert("RGBA")
+
+
+def write_file(dest, data):
+    """Datei in einem Schritt ersetzen.
+
+    Bei voller Platte oder abgezogenem Stick bleibt eine schon vorhandene
+    Datei heil, und es entsteht keine angefangene.
+    """
+    partial = unique_path(f"{dest}.tmp")
+    try:
+        with open(partial, "xb") as file:
+            file.write(data)
+        os.replace(partial, dest)
+    except BaseException:
+        with contextlib.suppress(OSError):       # die eigentliche Ursache zaehlt
+            os.remove(partial)
+        raise
+
+
+def check_animation_pixels(pixels):
+    if pixels > MAX_ANIMATION_PIXELS:
+        raise AnimationTooLarge(
+            _("Die Animation ist zu groß für den Arbeitsspeicher - bitte weniger "
+              "Bilder oder kleinere Maße wählen."))
+
+
+def frame_duration(image):
+    """Anzeigedauer des aktuellen Bildes in Millisekunden.
+
+    Viele GIFs tragen 0 oder 10 ms ein. Browser zeigen solche Bilder 100 ms
+    lang; woertlich uebernommen liefe die Animation sonst viel zu schnell.
+    """
+    try:
+        duration = round(float(image.info.get("duration") or 0))
+    except (TypeError, ValueError, OverflowError):
+        duration = 0
+    return duration if duration > 10 else DEFAULT_DURATION
+
+
+def animation_frames(image):
+    """Die Bilder einer Datei als (RGBA-Kopie, Dauer in ms), eins nach dem anderen.
+
+    Anders als iter_frames() bricht das bei einem defekten Bild mit der
+    Ausnahme ab: Eine halb gelesene Animation soll niemand fuer eine ganze
+    halten.
+    """
+    # Eine PNG-Animation kann ein Ersatzbild fuer Programme ohne Animation
+    # mitbringen. Es steht vorn, gehoert aber nicht zum Ablauf.
+    first = 1 if image.info.get("default_image") else 0
+    for index in range(first, getattr(image, "n_frames", 1)):
+        image.seek(index)
+        # Erst umwandeln, dann die Dauer lesen: WebP und AVIF tragen sie erst
+        # beim Laden des Bildes ein.
+        frame = image.convert("RGBA")
+        yield frame, frame_duration(image)
+
+
+def animation_plays(image):
+    """Wie oft die Animation laeuft - 0 heisst endlos.
+
+    Die Formate zaehlen verschieden: GIF nennt die Wiederholungen nach dem
+    ersten Durchlauf, WebP und PNG die Durchlaeufe. Fehlt die Angabe, laeuft
+    ein GIF genau einmal; AVIF kennt keine und laeuft endlos.
+    """
+    loop = image.info.get("loop")
+    if image.format == "GIF":
+        if loop is None:
+            return 1
+        return loop + 1 if loop else 0
+    return loop or 0
+
+
+def flatten(image, color):
+    """Transparente Stellen mit einer Farbe hinterlegen - Ergebnis ist RGB."""
+    background = Image.new("RGBA", image.size, (*color, 255))
+    return Image.alpha_composite(background, image.convert("RGBA")).convert("RGB")
+
+
+def gif_ready(frame):
+    """Halbtransparenz aufloesen: GIF kennt nur sichtbar oder unsichtbar.
+
+    Deckende Bilder werden RGB, denn daraus bildet Pillow die bessere
+    Farbtabelle.
+    """
+    alpha = frame.getchannel("A").point(lambda value: 255 if value >= 128 else 0)
+    if alpha.getextrema()[0] == 255:
+        return frame.convert("RGB")
+    clean = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+    solid = frame.convert("RGB").convert("RGBA")
+    clean.paste(solid, mask=alpha)
+    return clean
+
+
+def encode_animation(frames, durations, fmt, plays=0, quality=ANIMATION_QUALITY):
+    """RGBA-Bilder zu einer Animation kodieren; fmt ist ein Name aus ANIMATED_FORMATS."""
+    options = {"save_all": True}
+    if fmt == "GIF":
+        # GIF zaehlt in Hundertstelsekunden. Pillow schneidet ab, aus 39 ms
+        # wuerden 30 - deshalb vorher runden.
+        durations = [max(DURATION_MIN, round(ms / 10) * 10) for ms in durations]
+        frames = [gif_ready(frame) for frame in frames]
+        if any(frame.mode == "RGBA" for frame in frames):
+            frames = [frame.convert("RGBA") for frame in frames]
+            # Vor jedem Bild loeschen - sonst schiene unter transparenten
+            # Stellen das vorige durch.
+            options["disposal"] = 2
+        if plays != 1:
+            options["loop"] = plays - 1 if plays else 0
+    else:
+        if fmt in ("WEBP", "AVIF"):
+            options["quality"] = quality
+        if fmt != "AVIF":
+            options["loop"] = plays
+    buffer = io.BytesIO()
+    frames[0].save(buffer, fmt, append_images=frames[1:], duration=list(durations),
+                   **options)
+    return buffer.getvalue()
+
+
+def write_animation(dest, frames, durations, fmt, plays=0, quality=ANIMATION_QUALITY):
+    """RGBA-Bilder als Animation speichern."""
+    write_file(dest, encode_animation(frames, durations, fmt, plays, quality))
+
+
+def frame_count(data):
+    """Wie viele Bilder eine kodierte Animation wirklich enthaelt.
+
+    Pillow fasst gleiche Bilder hintereinander zu einem laengeren zusammen.
+    """
+    with open_image(io.BytesIO(data)) as image:
+        return getattr(image, "n_frames", 1)
+
+
+def fit_frame(frame, size, stretch=False, background=None):
+    """Bild auf die Masse der Animation bringen.
+
+    Eingepasst behaelt es sein Seitenverhaeltnis und steht mittig; gestreckt
+    fuellt es die Flaeche. background ist (r, g, b) oder None fuer transparent.
+    """
+    if frame.size != size:
+        if stretch:
+            frame = frame.resize(size, Image.Resampling.LANCZOS)
+        else:
+            frame = ImageOps.contain(frame, size, Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", size, (*background, 255) if background else (0, 0, 0, 0))
+    canvas.alpha_composite(frame, ((size[0] - frame.width) // 2,
+                                   (size[1] - frame.height) // 2))
+    return canvas
+
+
+def source_frames(path):
+    """Bilder einer Quelldatei als (RGBA, Dauer) - Dauer None bei Einzelbildern."""
+    with open_image(path) as image:
+        if image.format in ANIMATED_FORMATS and getattr(image, "n_frames", 1) > 1:
+            yield from animation_frames(image)
+        elif image.format in PAGED_FORMATS and getattr(image, "n_frames", 1) > 1:
+            for index in range(image.n_frames):
+                image.seek(index)
+                yield to_rgba(ImageOps.exif_transpose(image)), None
+        else:
+            # Fotos aus dem Telefon liegen oft quer und tragen nur den Hinweis
+            # auf die Drehung in der EXIF - in der Animation fehlte er.
+            yield to_rgba(ImageOps.exif_transpose(image)), None
+
+
+def build_animation(files, size, duration, stretch=False, background=None,
+                    order="forward", cancelled=lambda: False, progress=None):
+    """Bilddateien zu einer Animation zusammenstellen: (Bilder, Dauern).
+
+    Einzelbilder stehen ``duration`` ms lang. Ist eine Quelle selbst animiert,
+    kommen alle ihre Bilder mit ihren eigenen Zeiten hinein. order ist
+    "forward", "reverse" oder "pingpong".
+    """
+    frames, durations = [], []
+    for number, path in enumerate(files, 1):
+        try:
+            for frame, own_duration in source_frames(path):
+                if cancelled():
+                    raise Cancelled
+                check_animation_pixels((len(frames) + 1) * size[0] * size[1])
+                frames.append(fit_frame(frame, size, stretch, background))
+                durations.append(own_duration or duration)
+        except (Cancelled, AnimationTooLarge):
+            raise
+        except Exception as e:
+            # Ohne den Namen wuesste bei hundert Bildern niemand, welches es war
+            raise ValueError(f"{os.path.basename(path)}: {error_text(e)}") from e
+        if progress:
+            progress(number)
+    if order == "reverse":
+        frames.reverse()
+        durations.reverse()
+    elif order == "pingpong":
+        # Die Umkehrpunkte nicht doppelt zeigen, sonst stockt es dort
+        frames += frames[-2:0:-1]
+        durations += durations[-2:0:-1]
+    return frames, durations
+
+
+def display_size(path):
+    """(Breite, Höhe) so, wie das Bild angezeigt wird, oder (0, 0)."""
+    try:
+        with open_image(path) as image:
+            width, height = image.size
+            turned = image.getexif().get(0x0112, 1) in (5, 6, 7, 8)
+            return (height, width) if turned else (width, height)
+    except Exception as e:
+        logging.error(f"Größe lesen {path}: {error_text(e)}")
+        return (0, 0)
+
+
+def natural_key(path):
+    """Sortierschluessel, bei dem bild2 vor bild10 steht."""
+    return [(1, int(part), "") if part.isdecimal() else (0, 0, part)
+            for part in re.split(r"(\d+)", os.path.basename(path).lower())]
+
+
+# --------------------------------------------------------------------------
 # Wiederverwendbare Widgets
 # --------------------------------------------------------------------------
 
@@ -1133,10 +1396,10 @@ class NavButton(Frame):
         self.bar.pack(side="left", fill="y")
         self.icon = Label(self, text=icon, bg=SIDEBAR, fg=SIDEBAR_TEXT,
                           font=("Segoe UI Emoji", 11), width=3)
-        self.icon.pack(side="left", pady=5)
+        self.icon.pack(side="left", pady=3)
         self.label = set_text(Label(self, bg=SIDEBAR, fg=SIDEBAR_TEXT,
                                     font=FONT_SMALL, anchor="w"), text)
-        self.label.pack(side="left", fill="x", expand=True, pady=5)
+        self.label.pack(side="left", fill="x", expand=True, pady=3)
 
         for widget in (self, self.icon, self.label):
             widget.bind("<Button-1>", lambda _e: self.command())
@@ -1177,6 +1440,9 @@ class Module:
     subtitle = ""
     group = ""
     description = ""
+    # Buchstabe fuer Strg+Buchstabe, gross geschrieben mit Umschalt dazu.
+    # Leer heisst: Das Modul bekommt der Reihe nach eine Zifferntaste.
+    shortcut = ""
 
     def __init__(self, app, parent):
         self.app = app
@@ -1229,6 +1495,21 @@ class Module:
         if folder and var is not None:
             var.set(folder)
         return folder
+
+    def _positive_number(self, var, message):
+        """Ganzzahl > 0 aus einem Feld - None und eine Meldung, wenn sie fehlt.
+
+        OverflowError gehoert mit dazu: In das Feld laesst sich freier Text
+        tippen, und "inf" oder "1e999" scheitern erst beim int().
+        """
+        try:
+            value = int(float(var.get()))
+            if value < 1:
+                raise ValueError
+            return value
+        except (ValueError, OverflowError):
+            messagebox.showerror(_("Ungültig"), message)
+            return None
 
 
 # --------------------------------------------------------------------------
@@ -2920,7 +3201,32 @@ class ConverterModule(Module):
 
     # ------------------------------------------------------------ Konvertieren
     def convert_image(self, source, dest, output_format, quality):
+        """Ein Bild umwandeln; liefert, wie viele weitere Bilder dabei wegfielen.
+
+        Animationen bleiben erhalten, wenn das Zielformat sie kennt. Sonst
+        entsteht nur das erste Bild, und die Oberflaeche sagt es.
+        """
         with open_image(source) as image:
+            count = getattr(image, "n_frames", 1)
+            lost = 0
+            if count > 1 and image.format in ANIMATED_FORMATS:
+                fmt = output_format.upper()
+                if fmt in ANIMATED_FORMATS:
+                    check_animation_pixels(count * image.width * image.height)
+                    plays = animation_plays(image)
+                    frames, durations = zip(*animation_frames(image), strict=True)
+                    # Windows ersetzt keine offene Datei - das Ziel darf aber
+                    # die Quelle selbst sein.
+                    image.close()
+                    write_animation(dest, list(frames), durations, fmt, plays, quality)
+                    return 0
+                lost = count - 1
+            elif count > 1 and image.format in PAGED_FORMATS:
+                lost = count - 1
+
+            if output_format not in ("PNG", "TIFF"):         # die koennen 16 Bit
+                image = eight_bit(image)
+
             if output_format in ("JPEG", "BMP", "PPM"):
                 if image.mode in ("RGBA", "LA", "P"):
                     if image.mode == "P":
@@ -2942,6 +3248,7 @@ class ConverterModule(Module):
             elif output_format in ("PNG", "GIF"):
                 options["optimize"] = True
             image.save(dest, output_format, **options)
+            return lost
 
     def convert_single(self):
         input_format = self.input_format.get()
@@ -2961,16 +3268,23 @@ class ConverterModule(Module):
             return
         try:
             self.status(_("Konvertiere ..."))
-            self.convert_image(source, dest, output_format, self.quality.get())
+            lost = self.convert_image(source, dest, output_format, self.quality.get())
             self.status(_("Gespeichert: {path}").format(path=dest))
-            messagebox.showinfo(_("Erfolg"),
-                                _("Datei gespeichert:\n{path}").format(path=dest))
+            message = _("Datei gespeichert:\n{path}").format(path=dest)
+            if lost:
+                messagebox.showwarning(
+                    _("Teilweise fertig"),
+                    message + "\n\n" + _(
+                        "Die Quelle enthält {count} Bilder, {format} speichert davon "
+                        "hier nur das erste.").format(count=lost + 1, format=output_format))
+            else:
+                messagebox.showinfo(_("Erfolg"), message)
         except Exception as e:
-            logging.error(f"Konvertierung {source}: {e}")
+            logging.error(f"Konvertierung {source}: {error_text(e)}")
             self.status(_("Konvertierung fehlgeschlagen."))
             messagebox.showerror(
                 _("Fehler"),
-                _("Konvertierung fehlgeschlagen:\n{error}").format(error=e))
+                _("Konvertierung fehlgeschlagen:\n{error}").format(error=error_text(e)))
 
     def start_batch(self):
         if self.busy:
@@ -2990,7 +3304,7 @@ class ConverterModule(Module):
 
     def _batch_worker(self, files, target, output_format, quality):
         extension = self.SUPPORTED_FORMATS[output_format][0]
-        done, failed, errors = 0, 0, []
+        done, failed, errors, shortened = 0, 0, [], 0
 
         for index, source in enumerate(files, 1):
             name = os.path.basename(source)
@@ -2999,17 +3313,18 @@ class ConverterModule(Module):
             try:
                 base = os.path.splitext(name)[0]
                 dest = unique_path(os.path.join(target, f"{base}.{extension}"))
-                self.convert_image(source, dest, output_format, quality)
+                if self.convert_image(source, dest, output_format, quality):
+                    shortened += 1
                 done += 1
             except Exception as e:
                 failed += 1
-                errors.append(f"{name}: {e}")
-                logging.error(f"Batch-Konvertierung {source}: {e}")
+                errors.append(f"{name}: {error_text(e)}")
+                logging.error(f"Batch-Konvertierung {source}: {error_text(e)}")
             self.ui(self.progress.configure, {"value": index})
 
-        self.ui(self._batch_done, done, failed, errors, target)
+        self.ui(self._batch_done, done, failed, errors, target, shortened)
 
-    def _batch_done(self, done, failed, errors, target):
+    def _batch_done(self, done, failed, errors, target, shortened=0):
         self.busy = False
         self.run_btn.configure(state="normal")
         self.progress.configure(value=0)
@@ -3020,11 +3335,16 @@ class ConverterModule(Module):
             done=done, failed=failed))
         message = _("{done} Datei(en) konvertiert nach:\n{target}").format(
             done=done, target=target)
+        if shortened:
+            message += "\n\n" + _("Bei {count} Datei(en) mit mehreren Bildern wurde nur "
+                                  "das erste gespeichert - das Zielformat kennt keine "
+                                  "Animation.").format(count=shortened)
         if errors:
             message += _("\n\nFehler:\n") + "\n".join(errors[:10])
             if len(errors) > 10:
                 message += _("\n... und {count} weitere.").format(
                     count=len(errors) - 10)
+        if errors or shortened:
             messagebox.showwarning(_("Teilweise fertig"), message)
         else:
             messagebox.showinfo(_("Erfolg"), message)
@@ -3381,21 +3701,6 @@ class CompressModule(Module):
                  else _("{count} Datei(en) bereit zum Komprimieren.").format(count=count))
 
     # --------------------------------------------------------------- Eingaben
-    def _positive_number(self, var, message):
-        """Ganzzahl > 0 aus einem Feld - None und eine Meldung, wenn sie fehlt.
-
-        OverflowError gehoert mit dazu: In das Feld laesst sich freier Text
-        tippen, und "inf" oder "1e999" scheitern erst beim int().
-        """
-        try:
-            value = int(float(var.get()))
-            if value < 1:
-                raise ValueError
-            return value
-        except (ValueError, OverflowError):
-            messagebox.showerror(_("Ungültig"), message)
-            return None
-
     def _settings(self):
         """Die Einstellungen als Schluesselwortargumente - None bei einer Fehleingabe."""
         target_kb = max_edge = 0
@@ -3808,6 +4113,774 @@ class IconModule(Module):
 
 
 # --------------------------------------------------------------------------
+# Animationen: gemeinsame Vorschau
+# --------------------------------------------------------------------------
+
+class AnimationPreview(Frame):
+    """Kleine Vorschau, die Einzelbilder zeigt und die Animation abspielt."""
+
+    EDGE = 200
+
+    def __init__(self, parent):
+        super().__init__(parent, bg=CARD)
+        self.frames = []              # [(kleines Bild, Dauer in ms), ...]
+        self._photos = {}
+        self._index = 0
+        self._job = None
+
+        stage = Frame(self, bg=VIEWER_BG, width=self.EDGE + 12, height=self.EDGE + 12)
+        stage.pack()
+        stage.pack_propagate(False)
+        self.picture = set_text(Label(stage, bg=VIEWER_BG, fg=VIEWER_TEXT,
+                                      font=FONT_SMALL), _("Noch keine Vorschau"))
+        self.picture.pack(fill="both", expand=True)
+        self.button = FlatButton(self, _("Abspielen"), self.toggle, state="disabled")
+        self.button.pack(fill="x", pady=(6, 0))
+        self.bind("<Destroy>", self._on_destroy)
+
+    @property
+    def playing(self):
+        return self._job is not None
+
+    def set_frames(self, frames):
+        """Neue Bilder uebernehmen und das erste zeigen; [] leert die Vorschau."""
+        self.stop()
+        self.frames = list(frames)
+        self._photos.clear()
+        self.button.configure(state="normal" if len(self.frames) > 1 else "disabled")
+        if self.frames:
+            self.show(0)
+        else:
+            self.show_none(_("Noch keine Vorschau"))
+
+    def show(self, index):
+        if not 0 <= index < len(self.frames):
+            return
+        self._index = index
+        if index not in self._photos:
+            self._photos[index] = ImageTk.PhotoImage(self.frames[index][0])
+        set_text(self.picture, "")
+        self.picture.configure(image=self._photos[index])
+
+    def show_none(self, text):
+        """Statt eines Bildes einen Hinweis zeigen."""
+        self.picture.configure(image="")
+        set_text(self.picture, text)
+
+    def toggle(self):
+        if self.playing:
+            self.stop()
+        else:
+            self.play()
+
+    def play(self):
+        if len(self.frames) < 2 or self.playing:
+            return
+        set_text(self.button, _("Anhalten"))
+        self._schedule()
+
+    def _schedule(self):
+        self._job = self.after(self.frames[self._index][1], self._next)
+
+    def _next(self):
+        self._job = None
+        if not self.winfo_viewable():        # anderes Modul offen: nicht weiterlaufen
+            self.stop()
+            return
+        self.show((self._index + 1) % len(self.frames))
+        self._schedule()
+
+    def stop(self):
+        if self._job is not None:
+            self.after_cancel(self._job)
+            self._job = None
+        set_text(self.button, _("Abspielen"))
+
+    def _on_destroy(self, event):
+        if event.widget is self and self._job is not None:
+            self.after_cancel(self._job)
+            self._job = None
+
+
+# --------------------------------------------------------------------------
+# Modul: GIF zerlegen
+# --------------------------------------------------------------------------
+
+class GifSplitModule(Module):
+    key = "gifsplit"
+    icon = "\U0001F39E"
+    title = "GIF zerlegen"
+    subtitle = "Animationen in Einzelbilder aufteilen - alle oder nur ausgewählte"
+    group = "Animation"
+    description = "Einzelbilder aus GIF, WebP und PNG holen und als PNG oder JPEG sichern."
+    shortcut = "g"
+
+    EXTENSIONS = (".gif", ".webp", ".png", ".avif")
+
+    def build(self):
+        self.source = tk.StringVar()
+        self.output = tk.StringVar()
+        self.save_format = tk.StringVar(value="PNG")
+        self.loaded = None            # Datei, zu der die Liste gehoert
+        self._auto_output = ""
+        self._photo_refs = []
+
+        card = make_card(self.body, fill="x")
+        card_title(card, _("Quelle und Ziel"))
+        path_row(card, _("Animation"), self.source, self.pick_source)
+        path_row(card, _("Ausgabe-Ordner"), self.output,
+                 lambda: self.ask_dir(_("Zielordner auswählen"), self.output))
+
+        actions = Frame(card, bg=CARD)
+        actions.pack(fill="x", padx=14, pady=(8, 8))
+        self.load_btn = FlatButton(actions, _("Bilder laden"), self.load, kind="primary")
+        self.load_btn.pack(side="left")
+        self.all_btn = FlatButton(actions, _("Alle speichern"), self.save_all,
+                                  kind="success", state="disabled")
+        self.all_btn.pack(side="left", padx=6)
+        self.selected_btn = FlatButton(actions, _("Auswahl speichern"),
+                                       self.save_selected, state="disabled")
+        self.selected_btn.pack(side="left")
+        self.cancel_btn = FlatButton(actions, _("Abbrechen"), self.cancel,
+                                     state="disabled")
+        self.cancel_btn.pack(side="left", padx=6)
+        set_text(Label(actions, bg=CARD, fg=MUTED, font=FONT_SMALL),
+                 _("Speichern als")).pack(side="left", padx=(14, 6))
+        ttk.Combobox(actions, textvariable=self.save_format, values=["PNG", "JPEG"],
+                     state="readonly", width=8).pack(side="left")
+
+        self.progress = ttk.Progressbar(card, mode="determinate")
+        self.progress.pack(fill="x", padx=14, pady=(0, 12))
+
+        result = make_card(self.body, fill="both", expand=True, pady=(10, 0))
+        card_title(result, _("Einzelbilder"))
+        self.summary = set_text(Label(result, bg=CARD, fg=MUTED, font=FONT_SMALL,
+                                      anchor="w"), _("Noch nichts geladen."))
+        self.summary.pack(fill="x", padx=14, pady=(0, 6))
+
+        wrap = Frame(result, bg=CARD)
+        wrap.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+        self.preview = AnimationPreview(wrap)
+        self.preview.pack(side="right", anchor="n", padx=(12, 0))
+        self.tree = ttk.Treeview(wrap, columns=("duration",), show="tree headings",
+                                 selectmode="extended", height=4)
+        set_heading(self.tree, "#0", _("Bild"))
+        set_heading(self.tree, "duration", _("Dauer"))
+        self.tree.column("#0", width=260, stretch=True)
+        self.tree.column("duration", width=100, anchor="e", stretch=False)
+        yscroll = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=yscroll.set)
+        yscroll.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", self._on_select)
+
+    # ----------------------------------------------------------------- Laden
+    def pick_source(self):
+        if self.busy:
+            return
+        path = filedialog.askopenfilename(
+            title=_("Animation auswählen"),
+            filetypes=[(_("Animationen"),
+                        " ".join("*" + extension for extension in self.EXTENSIONS)),
+                       (_("Alle Dateien"), "*.*")])
+        if path:
+            self.source.set(path)
+            self._suggest_output(path)
+            # Sonst landeten die Bilder der alten Datei im Ordner der neuen
+            self._clear()
+            self._set_busy(False)
+            set_text(self.summary, _("Noch nichts geladen."), fg=MUTED)
+
+    def _suggest_output(self, path):
+        """Eigenen Unterordner vorschlagen - eine Animation ergibt schnell 100 Dateien.
+
+        Eine Eingabe des Nutzers bleibt stehen.
+        """
+        if self.output.get().strip() in ("", self._auto_output):
+            self._auto_output = os.path.splitext(path)[0] + "_" + str(_("Bilder"))
+            self.output.set(self._auto_output)
+
+    def cancel(self):
+        self.cancel_event.set()
+        self.status(_("Abbruch angefordert ..."))
+
+    def _set_busy(self, busy):
+        self.busy = busy
+        self.load_btn.configure(state="disabled" if busy else "normal")
+        self.cancel_btn.configure(state="normal" if busy else "disabled")
+        ready = "normal" if self.loaded and not busy else "disabled"
+        self.all_btn.configure(state=ready)
+        self.selected_btn.configure(state=ready)
+
+    def _clear(self):
+        for item in self.tree.get_children():
+            forget_text((self.tree, "item", item))
+            self.tree.delete(item)
+        self._photo_refs.clear()
+        self.preview.set_frames([])
+        self.loaded = None
+
+    def load(self):
+        if self.busy:
+            return
+        path = self.source.get().strip()
+        if not path:
+            messagebox.showwarning(_("Warnung"), _("Bitte Quelldatei auswählen!"))
+            return
+        if not os.path.isfile(path):
+            messagebox.showerror(_("Fehler"), _("Quelldatei existiert nicht!"))
+            return
+        self._suggest_output(path)
+        self._clear()
+        self._set_busy(True)
+        set_text(self.summary, _("Lade Bilder ..."), fg=MUTED)
+        self.status(_("Lade Bilder ..."))
+        self.run_async(self._load_worker, path)
+
+    def _load_worker(self, path):
+        result = {"path": path, "rows": [], "error": "", "cancelled": False}
+        try:
+            with open_image(path) as image:
+                self.ui(self.progress.configure,
+                        {"maximum": getattr(image, "n_frames", 1), "value": 0})
+                for number, (frame, duration) in enumerate(animation_frames(image), 1):
+                    if self.cancel_event.is_set():
+                        result["cancelled"] = True
+                        break
+                    small = None
+                    if number <= MAX_THUMBS:
+                        frame.thumbnail((AnimationPreview.EDGE, AnimationPreview.EDGE),
+                                        Image.Resampling.LANCZOS)
+                        small = frame
+                    result["rows"].append((small, duration))
+                    self.ui(self.progress.configure, {"value": number})
+        except Exception as e:
+            result["error"] = error_text(e)
+            logging.exception(f"Animation lesen {path}: {e}")
+        finally:
+            self.ui(self._loaded, result)
+
+    def _loaded(self, result):
+        rows = result["rows"]
+        # Zuerst freigeben: Scheitert unten etwas, bliebe das Modul gesperrt
+        self._set_busy(False)
+        self.progress.configure(value=0)
+        if result["cancelled"]:
+            set_text(self.summary, _("Abgebrochen."), fg=MUTED)
+            self.status(_("Abgebrochen."))
+            return
+        if len(rows) < 2:
+            if result["error"]:
+                set_text(self.summary, _("Die Datei ließ sich nicht lesen."), fg=DANGER)
+                self.status(_("Die Datei ließ sich nicht lesen."))
+                messagebox.showerror(
+                    _("Fehler"),
+                    _("Die Datei ließ sich nicht lesen.\n\nDetails: {error}").format(
+                        error=result["error"]))
+            else:
+                text = _("Die Datei enthält nur ein Bild - es gibt nichts zu zerlegen.")
+                set_text(self.summary, text, fg=WARN)
+                self.status(text)
+            return
+
+        for number, (small, duration) in enumerate(rows, 1):
+            photo = ""
+            if small is not None:
+                icon = small.copy()
+                icon.thumbnail((38, 38), Image.Resampling.LANCZOS)
+                photo = ImageTk.PhotoImage(icon)
+                self._photo_refs.append(photo)
+            item = self.tree.insert("", "end", iid=str(number), image=photo,
+                                    values=(f"{duration} ms",))
+            set_item_text(self.tree, item, " " + _("Bild {number}").format(number=number))
+        self.preview.set_frames([row for row in rows if row[0] is not None])
+        self.loaded = result["path"]
+        self._set_busy(False)
+
+        text = _("{count} Bilder, Laufzeit {seconds} s").format(
+            count=len(rows), seconds=f"{sum(ms for _small, ms in rows) / 1000:.1f}")
+        if len(rows) > MAX_THUMBS:
+            text += " - " + _("Vorschau nur für die ersten {count}").format(count=MAX_THUMBS)
+        if result["error"]:
+            text += " - " + _("die Datei ist beschädigt, der Rest fehlt")
+            messagebox.showwarning(
+                _("Teilweise fertig"),
+                _("Nur die ersten {count} Bilder ließen sich lesen.\n\n"
+                  "Details: {error}").format(count=len(rows), error=result["error"]))
+        set_text(self.summary, text, fg=WARN if result["error"] else OK)
+        self.status(text)
+
+    def _on_select(self, _event=None):
+        chosen = self.tree.selection()
+        if chosen:
+            self.preview.stop()
+            index = int(chosen[-1]) - 1
+            if index < len(self.preview.frames):
+                self.preview.show(index)
+            else:
+                self.preview.show_none(_("Keine Vorschau"))
+
+    # ------------------------------------------------------------- Speichern
+    def save_all(self):
+        self._start_save([int(item) for item in self.tree.get_children()])
+
+    def save_selected(self):
+        numbers = [int(item) for item in self.tree.selection()]
+        if not numbers:
+            messagebox.showwarning(_("Warnung"),
+                                   _("Bitte erst Bilder in der Liste markieren!"))
+            return
+        self._start_save(numbers)
+
+    def _start_save(self, numbers):
+        if self.busy or not self.loaded or not numbers:
+            return
+        target = self.output.get().strip()
+        if not target:
+            messagebox.showwarning(_("Warnung"), _("Bitte Zielordner angeben!"))
+            return
+        try:
+            os.makedirs(target, exist_ok=True)
+        except OSError as e:
+            messagebox.showerror(
+                _("Fehler"),
+                _("Der Zielordner ließ sich nicht anlegen:\n{error}").format(error=e))
+            return
+        self._set_busy(True)
+        self.progress.configure(maximum=len(numbers), value=0)
+        self.status(_("Speichere Bilder ..."))
+        self.run_async(self._save_worker, self.loaded, target, set(numbers),
+                       len(self.tree.get_children()), self.save_format.get())
+
+    def _save_worker(self, path, target, numbers, total, fmt):
+        result = {"done": 0, "wanted": len(numbers), "errors": [], "target": target,
+                  "cancelled": False}
+        base = os.path.splitext(os.path.basename(path))[0]
+        extension = ".jpg" if fmt == "JPEG" else ".png"
+        digits = max(3, len(str(total)))
+        last = max(numbers)
+        try:
+            with open_image(path) as image:
+                for number, (frame, _duration) in enumerate(animation_frames(image), 1):
+                    if self.cancel_event.is_set():
+                        result["cancelled"] = True
+                        break
+                    if number in numbers:
+                        name = f"{base}_{number:0{digits}d}{extension}"
+                        try:
+                            dest = unique_path(os.path.join(target, name))
+                            buffer = io.BytesIO()
+                            if fmt == "JPEG":
+                                flatten(frame, (255, 255, 255)).save(buffer, fmt, quality=95)
+                            else:
+                                frame.save(buffer, fmt, optimize=True)
+                            write_file(dest, buffer.getvalue())
+                            result["done"] += 1
+                        except Exception as e:
+                            result["errors"].append(f"{name}: {error_text(e)}")
+                            logging.exception(f"Einzelbild {name}: {e}")
+                        self.ui(self.progress.configure,
+                                {"value": result["done"] + len(result["errors"])})
+                    if number >= last:
+                        break
+        except Exception as e:
+            result["errors"].append(error_text(e))
+            logging.exception(f"Animation zerlegen {path}: {e}")
+        finally:
+            self.ui(self._saved, result)
+
+    def _saved(self, result):
+        self._set_busy(False)
+        self.progress.configure(value=0)
+        text = _("{done} von {total} Bildern gespeichert.").format(
+            done=result["done"], total=result["wanted"])
+        complete = result["done"] == result["wanted"]
+        set_text(self.summary, text, fg=OK if complete else WARN)
+        self.status(text)
+        message = text + "\n\n" + result["target"]
+        if result["cancelled"]:
+            message += "\n\n" + _("Abgebrochen.")
+        if result["errors"]:
+            message += _("\n\nFehler:\n") + "\n".join(result["errors"][:10])
+            if len(result["errors"]) > 10:
+                message += _("\n... und {count} weitere.").format(
+                    count=len(result["errors"]) - 10)
+        if complete:
+            messagebox.showinfo(_("Erfolg"), message)
+        else:
+            messagebox.showwarning(_("Teilweise fertig"), message)
+
+
+# --------------------------------------------------------------------------
+# Modul: GIF erstellen
+# --------------------------------------------------------------------------
+
+class GifMergeModule(Module):
+    key = "gifmerge"
+    icon = "\U0001F3AC"
+    title = "GIF erstellen"
+    subtitle = "Bilder zu einer Animation zusammensetzen - als GIF oder WebP"
+    group = "Animation"
+    description = "Mehrere Bilder zu einer Animation verbinden, mit Reihenfolge, Zeit und Größe."
+    shortcut = "G"
+
+    FORMATS = {"GIF": ("GIF", ".gif"), "WebP": ("WEBP", ".webp")}
+    AUTO_EDGE = 800               # Vorschlag fuer die laengste Kante
+    EDGE_MAX = 10000
+
+    def build(self):
+        self.files = []
+        self.duration = tk.StringVar(value="200")
+        self.width = tk.StringVar()
+        self.height = tk.StringVar()
+        self._auto_size = ("", "")
+        self.fit = tk.StringVar(value="contain")
+        self.background = tk.StringVar(value="none")
+        self.custom_color = "#2f7de1"
+        self.order = tk.StringVar(value="forward")
+        self.endless = tk.BooleanVar(value=True)
+        self.save_format = tk.StringVar(value="GIF")
+
+        card = make_card(self.body, fill="x")
+        card_title(card, _("Einstellungen"))
+
+        time_row = self._row(card, _("Zeit je Bild"))
+        ttk.Spinbox(time_row, from_=DURATION_MIN, to=DURATION_MAX, increment=10, width=8,
+                    textvariable=self.duration).pack(side="left")
+        set_text(Label(time_row, bg=CARD, fg=MUTED, font=FONT_SMALL),
+                 _("ms - animierte Dateien behalten ihre eigenen Zeiten")).pack(
+            side="left", padx=8)
+        set_text(Checkbutton(time_row, variable=self.endless, bg=CARD, fg=TEXT,
+                             font=FONT_SMALL, activebackground=CARD, selectcolor=CARD),
+                 _("endlos wiederholen")).pack(side="left", padx=(14, 0))
+
+        size_row = self._row(card, _("Größe"))
+        for var, gap in ((self.width, 0), (self.height, 6)):
+            if gap:
+                Label(size_row, text="x", bg=CARD, fg=MUTED, font=FONT_SMALL).pack(
+                    side="left", padx=gap)
+            ttk.Spinbox(size_row, from_=1, to=self.EDGE_MAX, width=8,
+                        textvariable=var).pack(side="left")
+        set_text(Label(size_row, bg=CARD, fg=MUTED, font=FONT_SMALL),
+                 _("Pixel")).pack(side="left", padx=(8, 14))
+        self._radios(size_row, self.fit, (("contain", _("einpassen")),
+                                          ("stretch", _("strecken"))))
+
+        color_row = self._row(card, _("Hintergrund"))
+        self._radios(color_row, self.background, (
+            ("none", _("transparent")), ("white", _("weiß")), ("black", _("schwarz")),
+            ("custom", _("Farbe:"))))
+        self.swatch = Label(color_row, text="      ", bg=self.custom_color,
+                            font=FONT_SMALL)
+        self.swatch.pack(side="left")
+        FlatButton(color_row, _("Farbe wählen ..."), self.pick_color, pady=2).pack(
+            side="left", padx=8)
+
+        order_row = self._row(card, _("Ablauf"), pady=(4, 12))
+        self._radios(order_row, self.order, (
+            ("forward", _("vorwärts")), ("reverse", _("rückwärts")),
+            ("pingpong", _("hin und zurück"))))
+
+        batch = make_card(self.body, fill="both", expand=True, pady=(10, 0))
+        card_title(batch, _("Bilder in dieser Reihenfolge"))
+        buttons = Frame(batch, bg=CARD)
+        buttons.pack(fill="x", padx=14, pady=4)
+        FlatButton(buttons, _("Dateien hinzufügen"), self.add_files).pack(side="left")
+        FlatButton(buttons, _("Ordner hinzufügen"), self.add_folder).pack(
+            side="left", padx=6)
+        FlatButton(buttons, _("Auswahl entfernen"), self.remove_selected).pack(side="left")
+        FlatButton(buttons, _("Liste leeren"), self.clear_list).pack(side="left", padx=6)
+        FlatButton(buttons, _("Nach oben"), lambda: self.move(-1)).pack(
+            side="left", padx=(14, 0))
+        FlatButton(buttons, _("Nach unten"), lambda: self.move(1)).pack(
+            side="left", padx=6)
+
+        run_row = Frame(batch, bg=CARD)
+        run_row.pack(side="bottom", fill="x", padx=14, pady=(4, 12))
+        self.run_btn = FlatButton(run_row, _("Animation speichern ..."), self.start_save,
+                                  kind="primary")
+        self.run_btn.pack(side="right")
+        ttk.Combobox(run_row, textvariable=self.save_format, values=list(self.FORMATS),
+                     state="readonly", width=8).pack(side="right", padx=(6, 10))
+        set_text(Label(run_row, bg=CARD, fg=MUTED, font=FONT_SMALL),
+                 _("Speichern als")).pack(side="right")
+        self.preview_btn = FlatButton(run_row, _("Vorschau erstellen"), self.start_preview)
+        self.preview_btn.pack(side="left")
+        self.cancel_btn = FlatButton(run_row, _("Abbrechen"), self.cancel,
+                                     state="disabled")
+        self.cancel_btn.pack(side="left", padx=6)
+
+        self.summary = set_text(Label(batch, bg=CARD, fg=MUTED, font=FONT_SMALL,
+                                      anchor="w"), _("Keine Dateien in der Liste."))
+        self.summary.pack(side="bottom", fill="x", padx=14)
+        self.progress = ttk.Progressbar(batch, mode="determinate")
+        self.progress.pack(side="bottom", fill="x", padx=14, pady=(0, 4))
+
+        wrap = Frame(batch, bg=CARD)
+        wrap.pack(fill="both", expand=True, padx=14, pady=(6, 6))
+        self.preview = AnimationPreview(wrap)
+        self.preview.pack(side="right", anchor="n", padx=(12, 0))
+        self.listbox = Listbox(wrap, selectmode="extended", font=FONT_SMALL,
+                               bg=CARD_ALT, fg=TEXT, selectbackground=ACCENT,
+                               selectforeground=ON_ACCENT, relief="flat", height=4,
+                               highlightbackground=BORDER,
+                               highlightthickness=1, activestyle="none")
+        yscroll = ttk.Scrollbar(wrap, orient="vertical", command=self.listbox.yview)
+        self.listbox.configure(yscrollcommand=yscroll.set)
+        yscroll.pack(side="right", fill="y")
+        self.listbox.pack(side="left", fill="both", expand=True)
+        self.listbox.bind("<Alt-Up>", lambda _e: self.move(-1))
+        self.listbox.bind("<Alt-Down>", lambda _e: self.move(1))
+
+    @staticmethod
+    def _row(card, label, pady=4):
+        row = Frame(card, bg=CARD)
+        row.pack(fill="x", padx=14, pady=pady)
+        set_text(Label(row, font=FONT_SMALL, bg=CARD, fg=MUTED, width=16, anchor="w"),
+                 label).pack(side="left")
+        return row
+
+    @staticmethod
+    def _radios(row, variable, choices):
+        for value, text in choices:
+            set_text(Radiobutton(row, variable=variable, value=value, bg=CARD, fg=TEXT,
+                                 font=FONT_SMALL, activebackground=CARD,
+                                 selectcolor=CARD), text).pack(side="left", padx=(0, 8))
+
+    def pick_color(self):
+        _rgb, chosen = colorchooser.askcolor(color=self.custom_color,
+                                             title=_("Hintergrundfarbe wählen"))
+        if chosen:
+            self.custom_color = chosen
+            self.swatch.configure(bg=chosen)
+            self.background.set("custom")
+
+    # ------------------------------------------------------------------ Liste
+    def _add(self, paths):
+        self.files.extend(sorted(paths, key=natural_key))
+        self.refresh_list()
+
+    def add_files(self):
+        paths = filedialog.askopenfilenames(
+            title=_("Dateien auswählen"),
+            filetypes=[(_("Bilder"),
+                        " ".join("*" + extension for extension in IMAGE_EXTENSIONS)),
+                       (_("Alle Dateien"), "*.*")])
+        if paths:
+            self._add(paths)
+
+    def add_folder(self):
+        folder = filedialog.askdirectory(title=_("Ordner mit Bildern auswählen"))
+        if not folder:
+            return
+        found = list(iter_images(folder, recursive=False))
+        if not found:
+            messagebox.showinfo(_("Info"), _("Keine passenden Dateien in diesem Ordner."))
+            return
+        self._add(found)
+
+    def remove_selected(self):
+        for index in sorted(self.listbox.curselection(), reverse=True):
+            del self.files[index]
+        self.refresh_list()
+
+    def clear_list(self):
+        self.files = []
+        self.refresh_list()
+
+    def move(self, step):
+        """Markierte Eintraege um eine Zeile verschieben; am Rand bleiben sie stehen."""
+        chosen = list(self.listbox.curselection())
+        if chosen and 0 <= chosen[0] + step and chosen[-1] + step < len(self.files):
+            for index in (chosen if step < 0 else reversed(chosen)):
+                self.files.insert(index + step, self.files.pop(index))
+            self.refresh_list()
+            for index in chosen:
+                self.listbox.selection_set(index + step)
+            self.listbox.see(chosen[0 if step < 0 else -1] + step)
+        return "break"
+
+    def refresh_list(self):
+        self.listbox.delete(0, "end")
+        for path in self.files:
+            self.listbox.insert("end", os.path.basename(path))
+        self.preview.set_frames([])          # gehoert zur alten Liste
+        count = len(self.files)
+        text = (_("{count} Datei(en) in der Liste.").format(count=count) if count
+                else _("Keine Dateien in der Liste."))
+        readable = self._suggest_size()
+        if not readable:
+            text += " " + _("{name} ließ sich nicht lesen.").format(
+                name=os.path.basename(self.files[0]))
+        set_text(self.summary, text, fg=MUTED if readable else WARN)
+
+    def _suggest_size(self):
+        """Maße des ersten Bildes eintragen, solange der Nutzer nichts geaendert hat.
+
+        False heisst: Das erste Bild ist nicht lesbar.
+        """
+        if (self.width.get(), self.height.get()) != self._auto_size:
+            return True
+        size = display_size(self.files[0]) if self.files else (0, 0)
+        if 0 in size:
+            self._auto_size = ("", "")
+        else:
+            scale = min(1, self.AUTO_EDGE / max(size))
+            self._auto_size = tuple(str(max(1, round(edge * scale))) for edge in size)
+        self.width.set(self._auto_size[0])
+        self.height.set(self._auto_size[1])
+        return not self.files or 0 not in size
+
+    # -------------------------------------------------------------- Eingaben
+    def _number(self, var, low, high, message):
+        value = self._positive_number(var, message)
+        if value is not None and not low <= value <= high:
+            messagebox.showerror(_("Ungültig"), message)
+            return None
+        return value
+
+    def _settings(self):
+        """Schluesselwortargumente fuer build_animation() - None bei einer Fehleingabe."""
+        duration = self._number(
+            self.duration, DURATION_MIN, DURATION_MAX,
+            _("Bitte eine Zeit von {low} bis {high} ms eingeben.").format(
+                low=DURATION_MIN, high=DURATION_MAX))
+        if duration is None:
+            return None
+        size = []
+        for var in (self.width, self.height):
+            edge = self._number(
+                var, 1, self.EDGE_MAX,
+                _("Bitte Breite und Höhe von 1 bis {high} Pixel eingeben.").format(
+                    high=self.EDGE_MAX))
+            if edge is None:
+                return None
+            size.append(edge)
+        custom = tuple(int(self.custom_color[i:i + 2], 16) for i in (1, 3, 5))
+        colors = {"none": None, "white": (255, 255, 255), "black": (0, 0, 0),
+                  "custom": custom}
+        return {"size": tuple(size), "duration": duration,
+                "stretch": self.fit.get() == "stretch",
+                "background": colors[self.background.get()], "order": self.order.get()}
+
+    def cancel(self):
+        self.cancel_event.set()
+        self.status(_("Abbruch angefordert ..."))
+
+    def _set_busy(self, busy):
+        self.busy = busy
+        for button in (self.run_btn, self.preview_btn):
+            button.configure(state="disabled" if busy else "normal")
+        self.cancel_btn.configure(state="normal" if busy else "disabled")
+
+    def _prepare(self):
+        """Gemeinsamer Anfang von Vorschau und Speichern."""
+        if self.busy:
+            return None
+        if not self.files:
+            messagebox.showwarning(_("Warnung"), _("Keine Dateien ausgewählt!"))
+            return None
+        return self._settings()
+
+    def _run(self, files, dest, fmt, plays, settings):
+        self._set_busy(True)
+        self.progress.configure(maximum=len(files), value=0)
+        self.status(_("Setze Animation zusammen ..."))
+        self.run_async(self._worker, files, dest, fmt, plays, settings)
+
+    # ---------------------------------------------------- Vorschau, Speichern
+    def start_preview(self):
+        settings = self._prepare()
+        if settings is None:
+            return
+        scale = min(1, AnimationPreview.EDGE / max(settings["size"]))
+        settings["size"] = tuple(max(1, round(edge * scale)) for edge in settings["size"])
+        self._run(list(self.files), None, None, 0, settings)
+
+    def start_save(self):
+        settings = self._prepare()
+        if settings is None:
+            return
+        name = self.save_format.get()
+        fmt, extension = self.FORMATS[name]
+        dest = filedialog.asksaveasfilename(
+            defaultextension=extension,
+            initialfile=str(_("Animation")) + extension,
+            filetypes=[(_("{format}-Dateien").format(format=name), "*" + extension)])
+        if not dest:
+            return
+        if any(same_file(dest, path) for path in self.files):
+            messagebox.showwarning(
+                _("Warnung"),
+                _("Das Original wird nicht überschrieben - bitte einen anderen "
+                  "Namen wählen."))
+            return
+        self._run(list(self.files), dest, fmt, 0 if self.endless.get() else 1, settings)
+
+    def _worker(self, files, dest, fmt, plays, settings):
+        """Ohne dest entsteht nur die Vorschau."""
+        result = {"dest": dest, "count": 0, "size": 0, "merged": False, "frames": [],
+                  "error": "", "cancelled": False}
+        try:
+            frames, durations = build_animation(
+                files, cancelled=self.cancel_event.is_set,
+                progress=lambda done: self.ui(self.progress.configure, {"value": done}),
+                **settings)
+            if len(frames) < 2:
+                raise ValueError(_("Für eine Animation braucht es mindestens zwei Bilder."))
+            result["count"] = len(frames)
+            if dest is None:
+                result["frames"] = list(zip(frames, durations, strict=True))
+            else:
+                data = encode_animation(frames, durations, fmt, plays)
+                if self.cancel_event.is_set():
+                    raise Cancelled
+                count = frame_count(data)
+                if count < 2:
+                    raise ValueError(
+                        _("Alle Bilder sind gleich - daraus wird keine Animation."))
+                write_file(dest, data)
+                result.update(count=count, size=len(data), merged=count < len(frames))
+        except Cancelled:
+            result["cancelled"] = True
+        except Exception as e:
+            result["error"] = error_text(e)
+            logging.exception(f"Animation erstellen: {e}")
+        finally:
+            self.ui(self._finished, result)
+
+    def _finished(self, result):
+        self._set_busy(False)
+        self.progress.configure(value=0)
+        if result["cancelled"]:
+            set_text(self.summary, _("Abgebrochen."), fg=MUTED)
+            self.status(_("Abgebrochen."))
+            return
+        if result["error"]:
+            set_text(self.summary, _("Die Animation ließ sich nicht erstellen."), fg=DANGER)
+            self.status(_("Die Animation ließ sich nicht erstellen."))
+            messagebox.showerror(
+                _("Fehler"),
+                _("Die Animation ließ sich nicht erstellen.\n\n{error}").format(
+                    error=result["error"]))
+            return
+        if result["dest"] is None:
+            self.preview.set_frames(result["frames"])
+            self.preview.play()
+            text = _("Vorschau mit {count} Bildern.").format(count=result["count"])
+            set_text(self.summary, text, fg=OK)
+            self.status(text)
+            return
+        text = _("Animation mit {count} Bildern gespeichert ({size}).").format(
+            count=result["count"], size=human_size(result["size"]))
+        if result["merged"]:
+            text += " " + _("Gleiche Bilder hintereinander wurden zusammengefasst.")
+        set_text(self.summary, text, fg=OK)
+        self.status(text)
+        messagebox.showinfo(_("Erfolg"), text + "\n\n" + result["dest"])
+
+
+# --------------------------------------------------------------------------
 # Modul: Info & Hilfe
 # --------------------------------------------------------------------------
 
@@ -3865,6 +4938,7 @@ class InfoModule(Module):
                    "Icon Extraktor, Universal Image Converter und Bild-Dimensions-Filter "
                    "in einer Oberfläche.\n\n"
                    "Tastatur: Strg+1 bis Strg+9 und Strg+0 wechseln direkt zwischen den Modulen, "
+                   "Strg+G öffnet GIF zerlegen, Strg+Umschalt+G GIF erstellen, "
                    "Esc springt zurück zum Start.") +
                  "\n\nLicensed under MIT License\n"
                  "Copyright 2026 Alexander Unverhau\n"
@@ -3882,7 +4956,8 @@ class InfoModule(Module):
 class ToolboxApp:
     module_classes = [HomeModule, CompareModule, StatisticsModule, DuplicateModule,
                       SimilarModule, DimensionModule, RenameModule, ConverterModule,
-                      CompressModule, IconModule, InfoModule]
+                      CompressModule, IconModule, GifSplitModule, GifMergeModule,
+                      InfoModule]
 
     def __init__(self, root):
         self.root = root
@@ -4088,13 +5163,30 @@ class ToolboxApp:
         self.root.destroy()
 
     def _bind_keys(self):
-        # Zehn Ziffern, zehn Module: Strg+1 bis Strg+9, dann Strg+0. Mehr
-        # Zifferntasten gibt es nicht - ein weiteres Modul braeuchte ein anderes
-        # Kuerzel. "Info & Hilfe" steht bewusst hinten und bleibt ohne.
-        for index, cls in enumerate(self.module_classes[:10], 1):
+        # Zehn Ziffern, zehn Module: Strg+1 bis Strg+9, dann Strg+0. Weitere
+        # Module nennen in shortcut einen Buchstaben. "Info & Hilfe" steht
+        # bewusst hinten und bleibt ohne.
+        numbered = [cls for cls in self.module_classes if not cls.shortcut]
+        for index, cls in enumerate(numbered[:10], 1):
             self.root.bind(f"<Control-Key-{index % 10}>",
                            lambda _e, key=cls.key: self.show(key))
+        self._letter_keys = {cls.shortcut: cls.key for cls in self.module_classes
+                             if cls.shortcut}
+        for letter in {shortcut.lower() for shortcut in self._letter_keys}:
+            for keysym in (letter, letter.upper()):
+                self.root.bind(f"<Control-Key-{keysym}>",
+                               lambda e, key=letter: self._on_letter(key, e.state))
         self.root.bind("<Escape>", lambda _e: self.show("home"))
+
+    def _on_letter(self, letter, state):
+        """Strg+Buchstabe: Die Umschalttaste entscheidet, nicht die Feststelltaste.
+
+        Tk meldet bei eingerasteter Feststelltaste auch ohne Umschalt den
+        Grossbuchstaben - danach zu gehen, oeffnete das falsche Modul.
+        """
+        key = self._letter_keys.get(letter.upper() if state & 0x0001 else letter)
+        if key:
+            self.show(key)
 
     # ------------------------------------------------ Fenstergroesse und -lage
     def _natural_size(self):
@@ -4825,6 +5917,103 @@ TRANSLATIONS = {
         "Gruppe {index}: {error}": "Group {index}: {error}",
 
         # --- Info & Hilfe ---------------------------------------------------
+        # Animationen: GIF zerlegen, GIF erstellen, Konverter
+        "Animation": "Animation",
+        "Animationen": "Animations",
+        "GIF zerlegen": "Split GIF",
+        "Animationen in Einzelbilder aufteilen - alle oder nur ausgewählte":
+            "Split animations into single images - all of them or a selection",
+        "Einzelbilder aus GIF, WebP und PNG holen und als PNG oder JPEG sichern.":
+            "Get single images from GIF, WebP and PNG and save them as PNG or JPEG.",
+        "GIF erstellen": "Create GIF",
+        "Bilder zu einer Animation zusammensetzen - als GIF oder WebP":
+            "Combine images into an animation - as GIF or WebP",
+        "Mehrere Bilder zu einer Animation verbinden, mit Reihenfolge, Zeit und Größe.":
+            "Join several images into an animation, with order, timing and size.",
+        "Die Animation ist zu groß für den Arbeitsspeicher - bitte weniger "
+        "Bilder oder kleinere Maße wählen.":
+            "The animation is too large for the available memory - please use fewer "
+            "images or smaller dimensions.",
+        "Noch keine Vorschau": "No preview yet",
+        "Keine Vorschau": "No preview",
+        "Vorschau nur für die ersten {count}": "preview only for the first {count}",
+        "{name} ließ sich nicht lesen.": "{name} could not be read.",
+        "Alle Bilder sind gleich - daraus wird keine Animation.":
+            "All images are identical - that does not make an animation.",
+        "Gleiche Bilder hintereinander wurden zusammengefasst.":
+            "Identical images in a row were merged.",
+        "Abspielen": "Play",
+        "Anhalten": "Pause",
+        "Bilder laden": "Load images",
+        "Auswahl speichern": "Save selection",
+        "Einzelbilder": "Single images",
+        "Bild": "Image",
+        "Bild {number}": "Image {number}",
+        "Dauer": "Duration",
+        "Animation auswählen": "Select animation",
+        "Lade Bilder ...": "Loading images ...",
+        "Abgebrochen.": "Cancelled.",
+        "Die Datei ließ sich nicht lesen.": "The file could not be read.",
+        "Die Datei ließ sich nicht lesen.\n\nDetails: {error}":
+            "The file could not be read.\n\nDetails: {error}",
+        "Die Datei enthält nur ein Bild - es gibt nichts zu zerlegen.":
+            "The file contains a single image - there is nothing to split.",
+        "{count} Bilder, Laufzeit {seconds} s": "{count} images, running time {seconds} s",
+        "die Datei ist beschädigt, der Rest fehlt":
+            "the file is damaged, the rest is missing",
+        "Nur die ersten {count} Bilder ließen sich lesen.\n\nDetails: {error}":
+            "Only the first {count} images could be read.\n\nDetails: {error}",
+        "Bitte erst Bilder in der Liste markieren!":
+            "Please select images in the list first!",
+        "Der Zielordner ließ sich nicht anlegen:\n{error}":
+            "The target folder could not be created:\n{error}",
+        "Speichere Bilder ...": "Saving images ...",
+        "{done} von {total} Bildern gespeichert.": "{done} of {total} images saved.",
+        "Einstellungen": "Settings",
+        "Zeit je Bild": "Time per image",
+        "ms - animierte Dateien behalten ihre eigenen Zeiten":
+            "ms - animated files keep their own timing",
+        "endlos wiederholen": "repeat forever",
+        "Pixel": "pixels",
+        "einpassen": "fit",
+        "strecken": "stretch",
+        "Hintergrund": "Background",
+        "transparent": "transparent",
+        "weiß": "white",
+        "schwarz": "black",
+        "Farbe:": "Colour:",
+        "Farbe wählen ...": "Choose colour ...",
+        "Hintergrundfarbe wählen": "Choose background colour",
+        "Ablauf": "Sequence",
+        "vorwärts": "forward",
+        "rückwärts": "backward",
+        "hin und zurück": "back and forth",
+        "Bilder in dieser Reihenfolge": "Images in this order",
+        "Nach oben": "Move up",
+        "Nach unten": "Move down",
+        "Animation speichern ...": "Save animation ...",
+        "Vorschau erstellen": "Create preview",
+        "{count} Datei(en) in der Liste.": "{count} file(s) in the list.",
+        "Bitte eine Zeit von {low} bis {high} ms eingeben.":
+            "Please enter a time from {low} to {high} ms.",
+        "Bitte Breite und Höhe von 1 bis {high} Pixel eingeben.":
+            "Please enter a width and height from 1 to {high} pixels.",
+        "Setze Animation zusammen ...": "Building animation ...",
+        "Für eine Animation braucht es mindestens zwei Bilder.":
+            "An animation needs at least two images.",
+        "Die Animation ließ sich nicht erstellen.": "The animation could not be created.",
+        "Die Animation ließ sich nicht erstellen.\n\n{error}":
+            "The animation could not be created.\n\n{error}",
+        "Vorschau mit {count} Bildern.": "Preview with {count} images.",
+        "Animation mit {count} Bildern gespeichert ({size}).":
+            "Animation with {count} images saved ({size}).",
+        "Die Quelle enthält {count} Bilder, {format} speichert davon hier nur das erste.":
+            "The source contains {count} images; only the first is saved as {format} here.",
+        "Bei {count} Datei(en) mit mehreren Bildern wurde nur das erste gespeichert - "
+        "das Zielformat kennt keine Animation.":
+            "For {count} file(s) with several images only the first was saved - the "
+            "target format does not support animation.",
+
         "Die Module im Überblick": "The modules at a glance",
         "Über dieses Programm": "About this program",
         "Bilder lesen, schreiben und skalieren (Pflicht)":
@@ -4837,11 +6026,13 @@ TRANSLATIONS = {
         "Icon Extraktor, Universal Image Converter und Bild-Dimensions-Filter "
         "in einer Oberfläche.\n\n"
         "Tastatur: Strg+1 bis Strg+9 und Strg+0 wechseln direkt zwischen den Modulen, "
+        "Strg+G öffnet GIF zerlegen, Strg+Umschalt+G GIF erstellen, "
         "Esc springt zurück zum Start.":
             "Combines the former separate programs Bildbetrachter Pro 2.0, "
             "Icon Extraktor, Universal Image Converter and Bild-Dimensions-Filter "
             "in a single interface.\n\n"
             "Keyboard: Ctrl+1 to Ctrl+9 and Ctrl+0 switch straight between modules, "
+            "Ctrl+G opens Split GIF, Ctrl+Shift+G Create GIF, "
             "Esc returns to the home screen.",
     },
 }

@@ -9,6 +9,29 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 <!-- Neue Einträge hier sammeln, bis die nächste Version getaggt wird. -->
 
+### Hinzugefügt
+
+- **Das Modul „GIF zerlegen“.** Teilt animierte GIF-, WebP- und PNG-Dateien in
+  Einzelbilder auf und speichert alle oder nur die markierten als PNG oder
+  JPEG. Die Liste zeigt jedes Bild mit seiner Anzeigedauer, daneben läuft die
+  Animation als Vorschau. Erreichbar über `Strg+G`.
+- **Das Modul „GIF erstellen“.** Setzt Bilder zu einer Animation zusammen, als
+  GIF oder WebP. Einstellbar sind Reihenfolge, Zeit je Bild, Größe,
+  Hintergrund, Ablauf (vorwärts, rückwärts, hin und zurück) und ob sie endlos
+  läuft. Auch animierte Dateien lassen sich aneinanderhängen und behalten
+  dabei ihre Zeiten. Erreichbar über `Strg+Umschalt+G`.
+
+### Behoben
+
+- **Der Format-Konverter verlor Animationen.** Aus einem animierten GIF blieb
+  ohne Hinweis nur das erste Bild, sogar mit GIF als Ziel. Jetzt bleiben alle
+  Bilder samt Zeiten erhalten, wenn das Ziel GIF, WebP, PNG oder AVIF ist. Bei
+  anderen Zielformaten und bei mehrseitigen TIFF-Dateien sagt das Programm,
+  dass nur das erste Bild gespeichert wurde.
+- **Der Format-Konverter machte Graustufenbilder mit 16 Bit weiß.** Betroffen
+  waren alle Zielformate außer PNG und TIFF. Jetzt bleibt die Helligkeit
+  erhalten; PNG und TIFF behalten weiterhin die vollen 16 Bit.
+
 ## [1.2.0] – 2026-12-22
 
 ### Hinzugefügt
