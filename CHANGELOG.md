@@ -9,6 +9,8 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
 
 <!-- Neue Einträge hier sammeln, bis die nächste Version getaggt wird. -->
 
+## [1.3.0] – 2026-12-22
+
 ### Hinzugefügt
 
 - **Das Modul „GIF zerlegen“.** Teilt animierte GIF-, WebP- und PNG-Dateien in
@@ -35,6 +37,10 @@ die Versionsnummern folgen der [Semantischen Versionierung](https://semver.org/l
   gleich.** Verglichen wurden fast weiße Flächen, die Treffer waren also
   falsch. Auch die Vorschaubilder und der Bild-Vergleich zeigen solche
   Bilder jetzt richtig.
+
+### Geändert
+
+- `SECURITY.md` nennt als gepflegte Reihe 1.3.x.
 
 ## [1.2.0] – 2026-12-22
 
@@ -283,7 +289,8 @@ Einzelprogramme *Bildbetrachter Pro 2.0*, *Icon Extraktor*,
   `pillow-heif` wird mit einer gewöhnlichen `import`-Zeile geladen, damit
   PyInstaller es beim Packen findet
 
-[Unveröffentlicht]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.2.0...HEAD
+[Unveröffentlicht]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.0.5...v1.1.0
 [1.0.5]: https://github.com/DerAlexmann/bild-toolbox/compare/v1.0.4...v1.0.5
