@@ -145,7 +145,10 @@ jobs:
           path: artefakte
 
       - name: Release anlegen
-        uses: softprops/action-gh-release@v3
+        # Am Commit statt am Tag: Die Action laeuft mit Schreibrechten auf das
+        # Repository, und ein Tag laesst sich nachtraeglich verschieben. Die
+        # Fassung im Kommentar liest Dependabot und hebt sie mit an.
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           draft: true          # erst pruefen, dann von Hand veroeffentlichen
           generate_release_notes: true
