@@ -60,9 +60,11 @@ Umschaltbar zur Laufzeit, unten links in der Seitenleiste.
 | 📐 **Dimensions-Filter** | Bilder aufspüren, die in Breite **und** Höhe unter einem Schwellwert liegen, und aussortieren. |
 | 🏷 **Batch-Umbenennung** | Ganze Ordner nach einem Muster umbenennen – mit Zähler, Originalname, Datum und Bildgröße. |
 | 📊 **Statistiken** | Formate, Auflösungen und Dateigrößen eines Ordners auswerten. |
-| 🔄 **Format-Konverter** | JPEG, PNG, WebP, AVIF, BMP, GIF, TIFF, ICO und PPM – einzeln oder als Stapelverarbeitung. |
+| 🔄 **Format-Konverter** | JPEG, PNG, WebP, AVIF, BMP, GIF, TIFF, ICO und PPM – einzeln oder als Stapelverarbeitung. Animationen bleiben bei GIF, WebP, PNG und AVIF erhalten. |
 | 🗜 **Komprimieren** | Bilder kleiner speichern – nach Qualitätsstufe oder bis zu einer Zielgröße in KB, auf Wunsch mit Grenze für die Kantenlänge und ohne Metadaten. |
 | 🖥 **Icon-Extraktor** | Alle Icon-Größen aus EXE-, DLL- und Bilddateien holen und als ICO oder PNG sichern. |
+| 🎞 **GIF zerlegen** | Animierte GIF-, WebP- und PNG-Dateien in Einzelbilder aufteilen – alle oder nur ausgewählte, als PNG oder JPEG. |
+| 🎬 **GIF erstellen** | Mehrere Bilder zu einer Animation zusammensetzen – mit Reihenfolge, Zeit je Bild, Größe, Hintergrund und Vorschau, als GIF oder WebP. |
 | ℹ **Info & Hilfe** | Kurzbeschreibung aller Module und Status der optionalen Bibliotheken. |
 
 **Weitere Eigenschaften**
@@ -70,7 +72,7 @@ Umschaltbar zur Laufzeit, unten links in der Seitenleiste.
 - Helles und dunkles Farbschema, umschaltbar zur Laufzeit
 - Zweisprachige Oberfläche (Deutsch / Englisch), Sprache wird beim ersten Start
   aus dem System übernommen
-- Tastatur: `Strg+1` … `Strg+9` und `Strg+0` wechseln direkt zwischen den Modulen, `Esc` führt zurück zum Start
+- Tastatur: `Strg+1` … `Strg+9` und `Strg+0` wechseln direkt zwischen den Modulen, `Strg+G` öffnet *GIF zerlegen*, `Strg+Umschalt+G` *GIF erstellen*, `Esc` führt zurück zum Start
 - Löschen wahlweise in den Papierkorb (mit `send2trash`) statt endgültig
 - Unterstützte Formate: JPG, JPEG, PNG, BMP, GIF, WebP, AVIF, TIF, TIFF, ICO, JFIF, HEIC, HEIF, PPM
 

@@ -120,4 +120,4 @@ jobs:
       - name: Tests gegen die Bauversionen
         env:
           HEIC_PFLICHT: "1"
-        run: python -m pytest tests/test_verpackung.py tests/test_bildformate.py -v
+        run: python -m pytest tests/test_verpackung.py tests/test_bildformate.py tests/test_animation.py -v
