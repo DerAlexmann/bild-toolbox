@@ -9,6 +9,8 @@ Die Bilder in diesem Ordner werden in [README.md](../../README.md) und
 | `komprimieren.png` | Modul Komprimieren mit Zielgröße und gefüllter Stapelliste |
 | `duplikate.png` | Duplikat-Finder mit einem echten Suchergebnis |
 | `konverter.png` | Format-Konverter mit gefüllter Batch-Liste |
+| `gif-zerlegen.png` | GIF zerlegen mit den Einzelbildern einer Animation |
+| `gif-erstellen.png` | GIF erstellen mit Einzelbildern und Vorschau |
 | `start-dunkel.png` | Startseite im dunklen Farbschema |
 
 Alle Aufnahmen sind 1400×900 Pixel groß – das entspricht der Standardgröße des

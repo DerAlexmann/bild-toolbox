@@ -18,7 +18,7 @@ Telemetrie – alles läuft lokal.
 ![Startseite mit allen Modulen als Kacheln](docs/screenshots/start.png)
 
 <details>
-<summary><b>Weitere Ansichten</b> – Komprimieren, Duplikat-Finder, Format-Konverter, dunkles Schema</summary>
+<summary><b>Weitere Ansichten</b> – Komprimieren, Duplikat-Finder, Format-Konverter, GIF zerlegen und erstellen, dunkles Schema</summary>
 
 ### Komprimieren
 
@@ -39,6 +39,14 @@ gruppenweise löschen oder verschieben.
 ### Format-Konverter
 
 ![Format-Konverter mit gefüllter Batch-Liste](docs/screenshots/konverter.png)
+
+### GIF zerlegen
+
+![GIF zerlegen mit den Einzelbildern einer Animation, ihrer Anzeigedauer und der Vorschau](docs/screenshots/gif-zerlegen.png)
+
+### GIF erstellen
+
+![GIF erstellen mit zwölf Einzelbildern, den Einstellungen und der Vorschau](docs/screenshots/gif-erstellen.png)
 
 ### Dunkles Farbschema
 

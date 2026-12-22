@@ -21,7 +21,7 @@ start; you can switch it at any time in the sidebar.
 ![Home screen with every module as a tile](docs/screenshots/start.png)
 
 <details>
-<summary><b>More views</b> – compress, duplicate finder, format converter, dark theme</summary>
+<summary><b>More views</b> – compress, duplicate finder, format converter, splitting and creating GIFs, dark theme</summary>
 
 ### Compress
 
@@ -42,6 +42,14 @@ or moved per group.
 ### Format converter
 
 ![Format converter with a filled batch list](docs/screenshots/konverter.png)
+
+### Split GIF
+
+![Split GIF showing the frames of an animation, their display times and the preview](docs/screenshots/gif-zerlegen.png)
+
+### Create GIF
+
+![Create GIF with twelve frames, the settings and the preview](docs/screenshots/gif-erstellen.png)
 
 ### Dark theme
 
