@@ -7,7 +7,7 @@ runs locally.
 
 [![CI](https://github.com/DerAlexmann/bild-toolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/DerAlexmann/bild-toolbox/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 
 *German version: **[README.md](README.md)***
 
@@ -96,7 +96,7 @@ file appears next to the EXE. If you prefer the script, the requirements follow 
 
 ### Requirements
 
-- **Python 3.9 or newer** ([python.org](https://www.python.org/downloads/)) – on Windows, tick
+- **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/)) – on Windows, tick
   *"Add Python to PATH"* during installation
 - **Tkinter** – already included in the official Windows and macOS installers.
   On Debian/Ubuntu: `sudo apt install python3-tk`
@@ -126,10 +126,10 @@ pip install -r requirements-optional.txt
 
 | Package | Purpose | Without it |
 |---|---|---|
-| `Pillow` | Read, write and scale images | **Required** – the app will not start |
+| `Pillow` 13 or newer | Read, write and scale images | **Required** – the app will not start |
 | `send2trash` | Delete to the recycle bin instead of permanently | Files are deleted permanently |
 | `icoextract` | Read icons from EXE and DLL files | The icon extractor handles image files only |
-| `pillow-heif` | Open HEIC and HEIF files | Those formats are skipped |
+| `pillow-heif` 1.9 or newer | Open HEIC and HEIF files | Those formats are skipped |
 
 ---
 

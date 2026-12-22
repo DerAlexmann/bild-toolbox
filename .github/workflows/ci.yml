@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.13"]
+        python-version: ["3.11", "3.13"]
 
     steps:
       - uses: actions/checkout@v7
@@ -120,4 +120,4 @@ jobs:
       - name: Tests gegen die Bauversionen
         env:
           HEIC_PFLICHT: "1"
-        run: python -m pytest tests/test_verpackung.py -v
+        run: python -m pytest tests/test_verpackung.py tests/test_bildformate.py -v

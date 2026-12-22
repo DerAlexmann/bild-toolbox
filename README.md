@@ -7,7 +7,7 @@ Telemetrie – alles läuft lokal.
 
 [![CI](https://github.com/DerAlexmann/bild-toolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/DerAlexmann/bild-toolbox/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 
 *[English version below / Englische Fassung: **[README.en.md](README.en.md)**]*
 
@@ -94,7 +94,7 @@ die Voraussetzungen gleich darunter.
 
 ### Voraussetzungen
 
-- **Python 3.9 oder neuer** ([python.org](https://www.python.org/downloads/)) – unter Windows
+- **Python 3.11 oder neuer** ([python.org](https://www.python.org/downloads/)) – unter Windows
   beim Installieren *„Add Python to PATH"* anhaken
 - **Tkinter** – bei den offiziellen Windows- und macOS-Installern bereits enthalten.
   Unter Debian/Ubuntu zusätzlich: `sudo apt install python3-tk`
@@ -124,10 +124,10 @@ pip install -r requirements-optional.txt
 
 | Paket | Wofür | Ohne das Paket |
 |---|---|---|
-| `Pillow` | Bilder lesen, schreiben und skalieren | **Pflicht** – das Programm startet nicht |
+| `Pillow` ab 13 | Bilder lesen, schreiben und skalieren | **Pflicht** – das Programm startet nicht |
 | `send2trash` | Löschen in den Papierkorb statt endgültig | Es wird endgültig gelöscht |
 | `icoextract` | Icons aus EXE- und DLL-Dateien lesen | Icon-Extraktor kann nur Bilddateien lesen |
-| `pillow-heif` | HEIC- und HEIF-Dateien öffnen | Diese Formate werden übersprungen |
+| `pillow-heif` ab 1.9 | HEIC- und HEIF-Dateien öffnen | Diese Formate werden übersprungen |
 
 ---
 

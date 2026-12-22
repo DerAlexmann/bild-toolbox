@@ -12,7 +12,7 @@ Licensed under MIT License
 Copyright 2026 Alexander Unverhau
 Created with assistance of Claude AI
 
-Benötigt:  pip install Pillow
+Benötigt:  Python 3.11 und  pip install -U Pillow  (ab Version 13)
 Optional :  pip install send2trash icoextract pillow-heif
 """
 
@@ -186,6 +186,12 @@ APP_VERSION = "1.1.0"
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".avif",
                     ".tif", ".tiff", ".ico", ".jfif", ".heic", ".heif", ".ppm")
+# Nur diese Formate werden geoeffnet. Pillow erkennt ein Format am Inhalt und
+# nicht an der Endung: Ohne die Liste landete eine JPEG-2000-Datei namens
+# foto.jpg im Decoder fuer JPEG 2000. So bleiben Luecken in seltenen Formaten
+# aussen vor. "JPEG" deckt die MPO-Dateien mancher Kameras mit ab.
+IMAGE_FORMATS = ("JPEG", "PNG", "BMP", "GIF", "WEBP", "AVIF", "TIFF", "ICO",
+                 "HEIF", "PPM")
 EXE_EXTENSIONS = (".exe", ".dll", ".sys", ".mun", ".ocx", ".cpl", ".scr")
 ICO_MAX = 256
 MAX_THUMBS = 300          # so viele Vorschaubilder maximal in einer Trefferliste
@@ -771,10 +777,28 @@ def md5_of(path, chunk=1024 * 1024):
     return h.hexdigest()
 
 
+def open_image(source):
+    """Ein Bild oeffnen - Ersatz fuer Image.open(), begrenzt auf IMAGE_FORMATS.
+
+    Image.open() bricht bei einem nicht angemeldeten Format mit KeyError ab,
+    HEIF gibt es aber nur mit pillow-heif. Deshalb zaehlt hier nur, was
+    wirklich angemeldet ist.
+    """
+    Image.init()
+    formats = [name for name in IMAGE_FORMATS if name in Image.OPEN]
+    try:
+        return Image.open(source, formats=formats)
+    except UnidentifiedImageError as e:
+        # Pillow meldet nur englisch "cannot identify image file" - bei einer
+        # absichtlich abgelehnten Datei klaenge das nach einem Defekt.
+        raise UnidentifiedImageError(
+            _("Format wird nicht unterstützt oder die Datei ist beschädigt.")) from e
+
+
 def image_size(path):
     """(Breite, Höhe) eines Bildes oder (0, 0)."""
     try:
-        with Image.open(path) as im:
+        with open_image(path) as im:
             return im.size
     except Exception:
         return (0, 0)
@@ -783,7 +807,7 @@ def image_size(path):
 def image_info(path):
     """Basisdaten eines Bildes für Anzeige und Statistik."""
     try:
-        with Image.open(path) as im:
+        with open_image(path) as im:
             width, height = im.size
             fmt = im.format or _("Unbekannt")
         size_bytes = os.path.getsize(path)
@@ -798,9 +822,9 @@ def image_info(path):
 def average_hash(path, size=8):
     """Perceptual Hash (average hash) als Integer - ohne Fremdbibliothek."""
     try:
-        with Image.open(path) as im:
+        with open_image(path) as im:
             small = im.convert("L").resize((size, size), Image.Resampling.LANCZOS)
-            pixels = list(small.getdata())
+            pixels = small.tobytes()       # Modus L: ein Byte je Bildpunkt
     except Exception:
         return None
     avg = sum(pixels) / len(pixels)
@@ -1378,7 +1402,7 @@ class CompareModule(Module):
 
     def load(self, side, path):
         try:
-            with Image.open(path) as im:
+            with open_image(path) as im:
                 self.images[side] = im.convert("RGBA") if im.mode == "P" else im.copy()
             info = image_info(path)
             if not info:
@@ -1612,7 +1636,7 @@ class GroupResultModule(Module):
 
     def _thumbnail(self, path, size=(38, 38)):
         try:
-            with Image.open(path) as im:
+            with open_image(path) as im:
                 im = im.convert("RGBA")
                 im.thumbnail(size, Image.Resampling.LANCZOS)
                 photo = ImageTk.PhotoImage(im)
@@ -2275,7 +2299,7 @@ class DimensionModule(Module):
                 if not os.path.isfile(path):
                     continue
                 try:
-                    with Image.open(path) as im:
+                    with open_image(path) as im:
                         width, height = im.size
                 except (UnidentifiedImageError, OSError, ValueError):
                     continue                       # keine (lesbare) Bilddatei
@@ -2494,11 +2518,11 @@ class RenameModule(Module):
         except ValueError:
             counter = 1
 
-        needs_size = "{w}" in pattern or "{h}" in pattern
+        needs_size = re.search(r"\{[wh][}:!]", pattern) is not None      # auch {w:04d}
         files = sorted(iter_images(folder, recursive=False))
         today = datetime.now().strftime("%Y%m%d")
         used_names = set()
-        conflicts = 0
+        conflicts = unreadable = 0
 
         for path in files:
             base, ext = os.path.splitext(os.path.basename(path))
@@ -2507,6 +2531,9 @@ class RenameModule(Module):
             width = height = 0
             if needs_size:
                 width, height = image_size(path)
+                if not (width and height):      # sonst hiesse die Datei "..._0x0"
+                    unreadable += 1
+                    continue
             try:
                 new_base = pattern.format(counter=counter, name=base, date=today,
                                           w=width, h=height)
@@ -2523,18 +2550,24 @@ class RenameModule(Module):
             self.tree.insert("", "end", values=(os.path.basename(path), new_name))
             counter += 1
 
+        left_out = ""
+        if unreadable:
+            left_out = " " + _("{count} nicht lesbare Datei(en) ausgelassen.").format(
+                count=unreadable)
         if not self.plan:
-            set_text(self.summary, _("Keine Bilddateien in diesem Ordner."), fg=MUTED)
+            set_text(self.summary, _("Keine Bilddateien in diesem Ordner.") if not unreadable
+                     else _("Keine Datei zum Umbenennen.") + left_out, fg=MUTED)
             return
         if conflicts:
             set_text(self.summary,
                      _("{count} Dateien - ACHTUNG: {conflicts} doppelte Zielnamen. "
                        "Bitte {{counter}} im Muster verwenden.").format(
-                         count=len(self.plan), conflicts=conflicts), fg=DANGER)
+                         count=len(self.plan), conflicts=conflicts) + left_out, fg=DANGER)
             return
 
         set_text(self.summary,
-                 _("{count} Dateien werden umbenannt.").format(count=len(self.plan)), fg=OK)
+                 _("{count} Dateien werden umbenannt.").format(count=len(self.plan))
+                 + left_out, fg=OK)
         self.run_btn.configure(state="normal")
 
     # -------------------------------------------------------------- Ausführen
@@ -2887,7 +2920,7 @@ class ConverterModule(Module):
 
     # ------------------------------------------------------------ Konvertieren
     def convert_image(self, source, dest, output_format, quality):
-        with Image.open(source) as image:
+        with open_image(source) as image:
             if output_format in ("JPEG", "BMP", "PPM"):
                 if image.mode in ("RGBA", "LA", "P"):
                     if image.mode == "P":
@@ -3141,7 +3174,7 @@ def compress_file(source, dest, quality=85, target_kb=0, max_edge=0,
     Sache des Format-Konverters.
     """
     before = os.path.getsize(source)
-    with Image.open(source) as original:
+    with open_image(source) as original:
         fmt = original.format
         if fmt not in QUALITY_FORMATS + LOSSLESS_FORMATS:
             raise UnsupportedFormat(fmt or "?")
@@ -3647,7 +3680,7 @@ class IconModule(Module):
             for index in range(len(groups)):
                 try:
                     data = extractor.get_icon(num=index)
-                    with Image.open(data) as im:
+                    with open_image(data) as im:
                         icons.extend(iter_frames(im))
                 except Exception as e:
                     self._last_error = _("Gruppe {index}: {error}").format(
@@ -3660,7 +3693,7 @@ class IconModule(Module):
 
     def _from_image(self, path):
         try:
-            with Image.open(path) as im:
+            with open_image(path) as im:
                 return list(iter_frames(im))
         except Exception as e:
             self._last_error = str(e)
@@ -4490,6 +4523,8 @@ TRANSLATIONS = {
         "RECHTES BILD": "RIGHT IMAGE",
         "Im Explorer zeigen": "Show in Explorer",
         "Bild konnte nicht gelesen werden.": "The image could not be read.",
+        "Format wird nicht unterstützt oder die Datei ist beschädigt.":
+            "The format is not supported or the file is damaged.",
         "Bild konnte nicht geladen werden:\n{error}":
             "The image could not be loaded:\n{error}",
         "Konnte Datei nicht öffnen:\n{error}": "Could not open the file:\n{error}",
@@ -4600,6 +4635,8 @@ TRANSLATIONS = {
         "Noch kein Ordner gewählt.": "No folder chosen yet.",
         "Noch kein gültiger Ordner gewählt.": "No valid folder chosen yet.",
         "Keine Bilddateien in diesem Ordner.": "No image files in this folder.",
+        "Keine Datei zum Umbenennen.": "No file to rename.",
+        "{count} nicht lesbare Datei(en) ausgelassen.": "{count} unreadable file(s) left out.",
         "Muster ungültig: {error}": "Invalid pattern: {error}",
         "{count} Dateien werden umbenannt.": "{count} files will be renamed.",
         "{count} Datei(en) umbenennen?": "Rename {count} file(s)?",

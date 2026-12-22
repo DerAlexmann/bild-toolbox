@@ -119,7 +119,7 @@ def test_umgefaerbt_gleicht_frisch_aufgebaut(toolbox, fenster, von, nach):
     wurzel, _app = fenster(schema=nach)
     klapplisten_anlegen(wurzel)
     frisch = alle_farben(toolbox, wurzel)
-    abweichend = [(a, b) for a, b in zip(umgefaerbt, frisch) if a != b]
+    abweichend = [(a, b) for a, b in zip(umgefaerbt, frisch, strict=False) if a != b]
     assert not abweichend, f"nach dem Umfaerben anders als frisch: {abweichend[:5]}"
     assert len(umgefaerbt) == len(frisch)
 
